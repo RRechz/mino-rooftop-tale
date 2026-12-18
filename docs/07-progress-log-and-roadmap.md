@@ -1,37 +1,47 @@
 # 07 — İlerleme Kaydı ve Kontrollü Yol Haritası
 
-> **Kapsam Disiplini Notu:** Bu proje *AirNote* gibi 80 bin satırlık tek blokta boğulmamak için **küçük, oynanabilir ve test edilebilir fazlara** bölünmüştür. Bir faz fiziksel olarak oynanıp onaylanmadan sonraki faza geçilmemelidir.
+> **Kapsam Disiplini Notu:** Bu proje *AirNote* gibi 80 bin satırlık tek blokta boğulmamak için **küçük, oynanabilir ve test edilebilir fazlara** bölünmüştür. Her dalga derleme, tip kontrolü ve otomatik testlerden geçerek ana dala birleştirilir.
 
 ## İlerleme Kaydı
 
 ### 18 Aralık 2026 — Faz 0 & Faz 1 Temeli (Tamamlandı)
-- `C:\Users\Burak's Asus\AndroidStudioProjects\MinoGame` altında bağımsız TypeScript + Vite + HTML5 Canvas 2D + Vitest projesi kuruldu.
-- **Görsel & Fizik:** Konsept sayfasına sadık 6 renkli sıcak monokrom palet, parallax şehir çatıları, 3 kilo durumlu (Hafif/Normal/Ağır) animasyonlu kedi çizimi (`Mino` & `Sora`), kuru mama + kedi konservesi, kırılgan çatı camı, kilo yakma patlaması, squash & stretch, ekran sarsıntısı ve prosedürel Web Audio ses motoru yazıldı.
-- **Kontroller:** Klavye (P1 + P2), dokunmatik düğmeler ve W3C Gamepad API (1. ve 2. kol + tak-çıkar HUD rozeti) eklendi.
-- **Hikaye & Modlar:** *Stray* ilhamlı **Bölüm 01: Sessiz Çatılar** (5 çevresel hikaye anı, 2 fener kontrol noktası, gizli cam altı tavan arası, sıcak ev penceresi finali), **Sonsuz Çatılar** ve **2 Oyunculu Yerel Co-op** eklendi.
-- **Kayıt & Ağ Temelleri:** Çapraz platform `SaveEnvelope` + revizyon/zaman bazlı çakışma birleştirme (`SaveManager`), `FirebaseCloudSaveProvider` sözleşmesi, Co-op paket kodeği (`protocol.ts`), `MultiplayerTransport`, `LanWebSocketTransport`, `FirebaseRoomTransport` ve Android `PlayGamesBridge` sözleşmeleri oluşturuldu.
-- **Doğrulama:** `vitest run` birim testleri (fizik, çapraz platform kayıt birleştirme, Co-op protokol) ve `npm run build` (TypeScript + Vite üretim derlemesi) kontrol edildi.
+- Bağımsız TypeScript + Vite + HTML5 Canvas 2D + Vitest projesi kuruldu.
+- 6 renkli sıcak monokrom palet, parallax şehir çatıları, 3 kilo durumlu (Hafif/Normal/Ağır) kedi fiziği, kuru mama + konserve, kırılgan çatı camı, kilo yakma patlaması, klavye/dokunmatik/Gamepad desteği, Bölüm 01 ve Sonsuz Çatılar prototipi oluşturuldu.
+
+### 18 Aralık 2026 — Dalga 1: Sanat, Fizik, Gerçek Ağ/Bulut & 3-Platform Kabukları (Tamamlandı & Birleştirildi)
+- **Görsel Sanat & Sıcak Ses (`art-polish`):**
+  - `src/engine/renderer.ts`: Bauhaus konsept sayfasına sadık kilo morfu (Hafif/Normal/Ağır), animasyon duruşları (`idle`, `run`, `jump`, `fall`, `slam`), 4 tüy stili (`tuxedo`, `calico-mono`, `tabby`, `van`), 3 katmanlı monokrom şehir silüeti, çatı detayları, ekran dışı Co-op kedi yön oku, `drawMarketAwning`, `drawCounterweightLift` ve `drawWindZone` görselleştirmesi.
+  - `src/engine/audio.ts`: Düşük geçiren sıcak filtreli Web Audio foley motoru, ağırlıkla ölçeklenen `playStep(weight)` pati adımları ve açılıp kapatılabilen pentatonik gece rüzgârı ambiyansı (`toggleAmbient`).
+- **Mekanikler & Gamepad Deneyimi (`mechanics-gamepad`):**
+  - `src/engine/physics.ts` & `types.ts`: Rüzgâr bölgeleri (`WindZone` — ağırlığa göre direnç), yaylı çarşı tenteleri (`awning` + sert düşüşle süper sıçrama) ve ağırlıkla tetiklenen bağlantılı karşı-ağırlık asansörleri (`lift` + `linkedPlatformId`, 2 kedilik toplam ağırlık desteği).
+  - `src/engine/input.ts` & `src/engine/menuNav.ts`: Çift motorlu Gamepad titreşimi (`triggerInputRumble`), dokunmatik `slam`, `sampleMenuNav()` ve tam D-Pad + A/B menü gezintisi için `MenuFocusController`.
+- **Gerçek Bulut Kayıt, Online/LAN Co-op & Güvenlik (`net-cloud-save` + `firestore.rules`):**
+  - `firestore.rules`: Kullanıcıya özel sıkı Firestore güvenlik kuralları ve monoton revizyon doğrulaması.
+  - `src/save/firebaseSave.ts` & `saveManager.ts`: Sıfır bağımlılıklı Firestore REST v1 `SaveEnvelope` istemcisi, çevrimdışı bekleyen senkronizasyon bayrağı (`hasPendingCloudSync`) ve `importJson()` doğrulamalı birleştirme.
+  - `src/net/protocol.ts`, `firebaseRoom.ts`, `lanTransport.ts`, `server/lan-relay.mjs`: 60 FPS `RemoteCatInterpolator`, genişletilmiş `CoopPacket` (`fragile_break`, `chapter_sync`, `ping`/`pong`), sıfır sürekli maliyetli Firebase RTDB sinyalleşme + WebRTC `RTCDataChannel` P2P ve sıfır bağımlılıklı RFC 6455 Node LAN relay sunucusu (port `48910`).
+- **3-Platform Yerel Kabuklar (`platform-shells`):**
+  - **Web PWA:** `public/icon.svg`, `public/manifest.webmanifest` ve çevrimdışı öncelikli `public/sw.js` Service Worker.
+  - **Android (Kotlin + Play Games v2):** `android/` Gradle projesi (`com.babelsoftware.mino`), çevrimdışı `WebViewAssetLoader`, `PlayGamesBridge.kt`, `mino://join` & `https://mino.babelsoftware.app/join` derin bağlantıları, tam ekran yatay mod ve `scripts/sync-android-assets.mjs`.
+  - **Windows (Tauri v2):** `src-tauri/` Rust kabuğu (`get_local_lan_ips` ve `toggle_fullscreen` komutları + Bauhaus uygulama ikonları).
+
+### 18 Aralık 2026 — Dalga 2: 5 Bölümlük Hikaye Arkı & Tam 3-Platform Uygulama Entegrasyonu (Tamamlandı)
+- **Hikaye Genişletme (`story-chapters`):** Onaylanan ***Suskun Şehir ve Son Fener*** arkı doğrultusunda Bölüm 02 (*Sisli Çarşı Üstü*), Bölüm 03 (*Cam Sera Kulesi*), Bölüm 04 (*Anten Sırtı*) ve Bölüm 05 (*Sıcak Pencere*) haritaları ve bölüm doğrulama testleri.
+- **Tam Oyun & 3-Platform UX Entegrasyonu (`app-integration`):**
+  - `src/engine/gameLoop.ts`: `windZones` render bağlantısı, hız/ağırlık tabanlı `playStep(cat.weight)` adım temposu, `chapterId`/`coatStyle`/`chapterLoader` desteği, `RemoteCatInterpolator` ile akıcı 60 FPS uzak kedi hareketi ve çift yönlü idempotent `CoopPacket` senkronizasyonu (`collect`, `checkpoint`, `fragile_break`, `chapter_sync`, `chapter_complete`).
+  - `src/net/playGamesBridge.ts`: Android yerel paylaşım ekranının (`bridge.shareInvite`) Play Games App ID yer tutucu olsa bile çalışması sağlandı.
+  - `index.html`, `src/style.css`, `src/main.ts`: SVG favicon + PWA Service Worker kaydı, HUD ambiyans ses düğmesi, dokunmatik `DÜŞ ↓` (SLAM) düğmesi, dinamik **Bölüm Seçimi** hapları, **Tüy Gardırobu** (4 monokrom tüy + kilit açma), `MenuFocusController` ile tam Gamepad menü gezintisi (`.gamepad-focus`), 3 modlu **Online WebRTC / Aynı Wi-Fi LAN / Yerel Test** paneli (Tauri LAN IPv4 önerisi + `Davet Paylaş`), **JSON İçe Aktar** + `BULUT BEKLİYOR` rozeti, Android `mino:back` / `mino:invite` olayları ve Windows Tauri `F11` tam ekran kısayolu.
+  - `package.json`: `lan-relay`, `android:sync` ve `tauri:check` betikleri eklendi.
 
 ---
 
-## Faz Bazlı Yol Haritası (Yeni Sohbetlerde Sırayla İlerlenecek)
+## Sıradaki Yayın & Canlı Doğrulama Adımları
 
-### Faz 1.5 — Oynanış Hissi & Sanat Cilası *(Önerilen sıradaki adım)*
-- [ ] Kendi bilgisayarında `npm run dev` ile Bölüm 1'i ve Gamepad'i bizzat test et; zıplama/kilo/hız parametrelerini hissederek ince ayarla.
-- [ ] Menüde tam Gamepad D-Pad + A/B gezinmesi ve inişlerde Gamepad titreşimi (`vibrationActuator`).
-- [ ] Kedi yürüyüş/zıplama/düşüş karelerini daha da yumuşatmak veya el çizimi sprite katmanı eklemek.
-- [ ] Co-op'ta 2 kedilik etkileşim (ör. ağır kedi tahterevalliye basınca hafif kedinin yüksek çatıya fırlaması).
+### Faz 3 — Birebir Oynanış Testi & İnce Ayar
+- [ ] `npm run dev` ile Bölüm 01–05'i klavye ve Gamepad ile bizzat oynayıp zıplama, rüzgâr, tente ve asansör temposunu ince ayarla.
+- [ ] Aynı Wi-Fi üzerinde `npm run lan-relay` ile Windows ↔ Android 2 oyunculu LAN Co-op oturumunu canlı test et.
 
-### Faz 2 — Hikaye Genişletme & Çapraz Platform Bulut Kayıt
-- [ ] **Bölüm 02 (Sisli Çarşı Üstü — rüzgâr mekaniği)** ve **Bölüm 03 (Cam Sera Kulesi — ağırlık asansörleri)** haritaları.
-- [ ] Yeni Firebase projesi (`mino-rooftop`) + Google Giriş + Firestore `users/{uid}/saves/main` canlı bağlantısı (Android ↔ Web ↔ Windows kaldığın yerden devam testi).
-
-### Faz 3 — Gerçek Online Co-op (Firebase + WebRTC) ve LAN Host
-- [ ] `FirebaseRoomTransport` içine RTDB oda sinyalleşmesi + WebRTC DataChannel senkronizasyonu.
-- [ ] Mama/konserve toplama ve kontrol noktası senkron paketlerinin çift yönlü işlenmesi.
-- [ ] Aynı Wi-Fi LAN Co-op için yerel WebSocket host aracı.
-
-### Faz 4 — 3 Platform Paketleme & Yayın
-- [ ] Web (Vercel canlı demo + PWA ikonu).
-- [ ] Android (`android/` Capacitor veya Kotlin WebView + **Play Games Services v2** giriş/arkadaş daveti + Play Store kapalı test).
-- [ ] Windows (`windows/` Tauri v2 `.exe` paketi).
+### Faz 4 — Canlı Firebase & 3-Platform Mağaza Paketleme
+- [ ] Firebase projesini (`mino-rooftop`) `.env` içine bağlayıp Firestore `firestore.rules` ve RTDB oda kurallarını yayınla; Android ↔ Web ↔ Windows bulut kayıt devamlılığını doğrula.
+- [ ] **Web:** Vercel / Cloudflare Pages PWA yayını (`npm run build`).
+- [ ] **Android:** `android/app/src/main/res/values/strings.xml` içine gerçek Play Games Services v2 `APP_ID` gir, `npm run android:sync` ile paketleyip Play Console kapalı testine yükle.
+- [ ] **Windows:** `npm run tauri:check` ve `tauri build` ile imzalı `.exe` / `.msi` kurulum paketini üret.

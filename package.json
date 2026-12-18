@@ -9,7 +9,10 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lan-relay": "node server/lan-relay.mjs",
+    "android:sync": "npm run build && node scripts/sync-android-assets.mjs",
+    "tauri:check": "npm run build && cargo check --manifest-path src-tauri/Cargo.toml"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

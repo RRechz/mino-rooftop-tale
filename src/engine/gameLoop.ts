@@ -23,8 +23,29 @@ import type {
   StoryBeat,
   WindZone,
 } from "./types";
-import { createChapter1, generateEndlessSegment } from "../story/chapters";
+import { STORY_ARC, createChapter1, generateEndlessSegment } from "../story/chapters";
+import { RemoteCatInterpolator, type CoopPacket } from "../net/protocol";
 import type { CoopCatSnapshot, MultiplayerTransport } from "../net/transport";
+
+export type ChapterLoader = (chapterId: string) => ChapterDefinition;
+
+export interface MinoGameEngineOptions {
+  chapterLoader?: ChapterLoader;
+  coatStyle?: CoatStyle;
+}
+
+export interface StartGameOptions {
+  coop?: boolean;
+  chapterId?: string;
+  coatStyle?: CoatStyle;
+  chapterLoader?: ChapterLoader;
+  resumeFrom?: {
+    checkpointId: string | null;
+    weight: number;
+    treats: number;
+    score: number;
+  };
+}
 
 export interface GameHudUpdate {
   weight: number;
@@ -57,8 +78,11 @@ export class MinoGameEngine {
   private mode: GameMode = "story";
   private coopEnabled = false;
   private coopTransport: MultiplayerTransport | null = null;
+  private readonly remoteInterpolator = new RemoteCatInterpolator();
   private netSyncAccum = 0;
 
+  private chapterLoader: ChapterLoader;
+  private activeCoatStyle: CoatStyle;
   private chapter: ChapterDefinition = createChapter1();
   private platforms: Platform[] = [];
   private windZones: WindZone[] = [];
@@ -67,6 +91,7 @@ export class MinoGameEngine {
   private storyBeats: StoryBeat[] = [];
   private cats: CatEntity[] = [];
   private particles: Particle[] = [];
+  private stepTimers: Record<"p1" | "p2", number> = { p1: 0.08, p2: 0.08 };
 
   private cameraX = 0;
   private cameraY = 0;
@@ -91,12 +116,15 @@ export class MinoGameEngine {
     canvas: HTMLCanvasElement,
     private readonly input: InputManager,
     private readonly callbacks: GameCallbacks,
+    options?: MinoGameEngineOptions,
   ) {
+    this.chapterLoader = options?.chapterLoader ?? (() => createChapter1());
+    this.activeCoatStyle = options?.coatStyle ?? "tuxedo";
     this.renderer = new GameRenderer(canvas);
     this.renderer.resize();
     window.addEventListener("resize", this.handleResize);
     // Render serene title backdrop immediately
-    this.prepareWorld("story", false);
+    this.prepareWorld("story", false, undefined, this.activeCoatStyle);
     this.renderOnce();
   }
 
@@ -122,6 +150,51 @@ export class MinoGameEngine {
     return this.mode;
   }
 
+  public getChapterId(): string {
+    return this.mode === "story" ? this.chapter.id : "endless";
+  }
+
+  public getChapterDefinition(): ChapterDefinition {
+    return this.chapter;
+  }
+
+  public getCoatStyle(): CoatStyle {
+    return this.activeCoatStyle;
+  }
+
+  public setCoatStyle(coat: CoatStyle): void {
+    this.activeCoatStyle = coat;
+    const p1 = this.cats.find((c) => c.id === "p1");
+    if (p1) {
+      p1.coatStyle = coat;
+    }
+    const p2 = this.cats.find((c) => c.id === "p2");
+    if (p2) {
+      p2.coatStyle = coat === "calico-mono" ? "tuxedo" : "calico-mono";
+    }
+    if (!this.running || this.paused) {
+      this.renderOnce();
+    }
+  }
+
+  public setChapterLoader(loader: ChapterLoader): void {
+    this.chapterLoader = loader;
+  }
+
+  public getNextChapterLabel(): string | null {
+    if (this.mode !== "story") return null;
+    const idx = STORY_ARC.findIndex((c) => c.id === this.chapter.id);
+    if (idx < 0 || idx + 1 >= STORY_ARC.length) return null;
+    const next = STORY_ARC[idx + 1];
+    return `${next.code} · ${next.title}`;
+  }
+
+  public previewChapter(chapterId: string): void {
+    if (this.running) return;
+    this.prepareWorld("story", false, undefined, this.activeCoatStyle, chapterId, true);
+    this.renderOnce();
+  }
+
   public isCoopEnabled(): boolean {
     return this.coopEnabled;
   }
@@ -140,25 +213,37 @@ export class MinoGameEngine {
 
   public attachTransport(transport: MultiplayerTransport | null): void {
     this.coopTransport = transport;
+    this.remoteInterpolator.reset();
     if (transport) {
-      transport.onRemoteSnapshot((snapshot) => this.applyRemoteCatSnapshot(snapshot));
+      transport.onRemoteSnapshot((snapshot) => this.handleRemoteSnapshot(snapshot));
+      transport.onPacket?.((packet) => this.handleRemotePacket(packet));
     }
   }
 
-  public startNew(
-    mode: GameMode,
-    options?: {
-      coop?: boolean;
-      coatStyle?: CoatStyle;
-      resumeFrom?: {
-        checkpointId: string | null;
-        weight: number;
-        treats: number;
-        score: number;
-      };
-    },
-  ): void {
-    this.prepareWorld(mode, Boolean(options?.coop), options?.resumeFrom, options?.coatStyle);
+  public sendChapterSync(): void {
+    if (!this.coopTransport || this.mode !== "story") return;
+    this.coopTransport.sendPacket?.({
+      type: "chapter_sync",
+      chapterId: this.chapter.id,
+      checkpointId: this.stats.checkpointId,
+    });
+  }
+
+  public startNew(mode: GameMode, options?: StartGameOptions): void {
+    if (options?.chapterLoader) {
+      this.chapterLoader = options.chapterLoader;
+    }
+    if (options?.coatStyle) {
+      this.activeCoatStyle = options.coatStyle;
+    }
+    this.prepareWorld(
+      mode,
+      Boolean(options?.coop),
+      options?.resumeFrom,
+      this.activeCoatStyle,
+      options?.chapterId,
+      false,
+    );
     this.running = true;
     this.paused = false;
     this.lastTimestamp = performance.now();
@@ -184,6 +269,22 @@ export class MinoGameEngine {
     }
   }
 
+  private loadChapterSafe(chapterId: string): ChapterDefinition {
+    try {
+      const loaded = this.chapterLoader(chapterId);
+      if (loaded && Array.isArray(loaded.platforms) && loaded.platforms.length > 0) {
+        return loaded;
+      }
+    } catch {
+      // Fall back to Chapter 1 if custom loader fails
+    }
+    return createChapter1();
+  }
+
+  private getPartnerCoat(primaryCoat: CoatStyle): CoatStyle {
+    return primaryCoat === "calico-mono" ? "tuxedo" : "calico-mono";
+  }
+
   private prepareWorld(
     mode: GameMode,
     coop: boolean,
@@ -194,16 +295,24 @@ export class MinoGameEngine {
       score: number;
     },
     coatStyle?: CoatStyle,
+    chapterId?: string,
+    suppressChapterSyncBroadcast = false,
   ): void {
     this.mode = mode;
     this.coopEnabled = coop;
     this.goalReached = false;
     this.particles = [];
     this.captionTimer = 0;
+    this.stepTimers = { p1: 0.08, p2: 0.08 };
+    this.remoteInterpolator.reset();
     this.callbacks.onCaption(null);
 
+    const p1Coat = coatStyle ?? this.activeCoatStyle;
+    const p2Coat = this.getPartnerCoat(p1Coat);
+
     if (mode === "story") {
-      this.chapter = createChapter1();
+      const targetChapterId = chapterId ?? STORY_ARC[0]?.id ?? "ch1-silent-rooftops";
+      this.chapter = this.loadChapterSafe(targetChapterId);
       this.platforms = this.chapter.platforms.map((p) => ({
         ...p,
         liftConfig: p.liftConfig ? { ...p.liftConfig } : undefined,
@@ -229,9 +338,9 @@ export class MinoGameEngine {
       }
 
       const startWeight = resumeFrom?.weight ?? 24;
-      this.cats = [createCat("p1", "Mino", spawnX, spawnY, startWeight, coatStyle)];
+      this.cats = [createCat("p1", "Mino", spawnX, spawnY, startWeight, p1Coat)];
       if (coop) {
-        this.cats.push(createCat("p2", "Sora", spawnX - 52, spawnY, startWeight));
+        this.cats.push(createCat("p2", "Sora", spawnX - 52, spawnY, startWeight, p2Coat));
       }
 
       this.stats = {
@@ -245,6 +354,10 @@ export class MinoGameEngine {
       };
       this.cameraX = Math.max(-120, spawnX - window.innerWidth * 0.28);
       this.cameraY = 0;
+
+      if (this.coopTransport && !suppressChapterSyncBroadcast) {
+        this.sendChapterSync();
+      }
     } else {
       // Endless rooftops
       this.platforms = [
@@ -261,9 +374,9 @@ export class MinoGameEngine {
       this.endlessSeed = 1;
       this.extendEndlessWorld();
 
-      this.cats = [createCat("p1", "Mino", 50, 410, 22, coatStyle)];
+      this.cats = [createCat("p1", "Mino", 50, 410, 22, p1Coat)];
       if (coop) {
-        this.cats.push(createCat("p2", "Sora", -4, 410, 22));
+        this.cats.push(createCat("p2", "Sora", -4, 410, 22, p2Coat));
       }
       this.stats = {
         treats: 0,
@@ -315,6 +428,8 @@ export class MinoGameEngine {
           this.accumulator -= FIXED_DT;
           firstStep = false;
         }
+        // Sample remote partner once at exact frame render time for silky 60/120 FPS motion
+        this.applyInterpolatedRemoteCat(Date.now(), 0);
         this.pushHud();
       }
 
@@ -386,6 +501,7 @@ export class MinoGameEngine {
       }
       if (ev.landedImpact > 0.12) {
         this.sound.playLand(ev.landedImpact, cat.weight);
+        this.stepTimers[cat.id] = Math.max(this.stepTimers[cat.id], 0.18);
         this.spawnBurst(cat.x, cat.y, Math.round(4 + ev.landedImpact * 8), PALETTE.graphite, 130);
         if (ev.landedImpact > 0.45) {
           this.triggerShake(0.16, ev.landedImpact * 7);
@@ -398,13 +514,38 @@ export class MinoGameEngine {
           this.input.triggerInputRumble(cat.id, strong, weak, durationMs);
         }
       }
+
+      // Grounded running paw-step cadence (~0.24s nimble taps .. ~0.34s heavy thuds)
+      if (cat.grounded && Math.abs(cat.vx) > 45) {
+        this.stepTimers[cat.id] -= dt;
+        if (this.stepTimers[cat.id] <= 0) {
+          this.sound.playStep(cat.weight);
+          const weightT = Math.max(0, Math.min(1, cat.weight / 100));
+          const speedNorm = Math.max(
+            0,
+            Math.min(1, (Math.abs(cat.vx) - 45) / Math.max(1, PHYSICS.runSpeedLight - 45)),
+          );
+          this.stepTimers[cat.id] = 0.24 + weightT * 0.06 + (1 - speedNorm) * 0.04;
+        }
+      } else {
+        this.stepTimers[cat.id] = Math.min(this.stepTimers[cat.id], 0.08);
+      }
+
       if (ev.brokePlatformIds.length > 0) {
         this.stats.brokenSkylights += ev.brokePlatformIds.length;
         this.stats.score += 75 * ev.brokePlatformIds.length;
+        this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
         this.sound.playBreak();
         this.triggerShake(0.24, 9);
         this.spawnBurst(cat.x, cat.y, 14, PALETTE.ink, 210);
         this.input.triggerInputRumble(cat.id, 0.78, 0.55, 175);
+        for (const platformId of ev.brokePlatformIds) {
+          this.coopTransport?.sendPacket?.({
+            type: "fragile_break",
+            platformId,
+            by: cat.id,
+          });
+        }
       }
       if (ev.inWindZone && this.particles.length < 120 && Math.random() < dt * 10) {
         const activeZone = this.windZones.find(
@@ -436,6 +577,11 @@ export class MinoGameEngine {
           this.spawnBurst(item.x, item.y, 6, PALETTE.graphite, 110);
         }
         this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+        this.coopTransport?.sendPacket?.({
+          type: "collect",
+          itemId: item.id,
+          by: cat.id,
+        });
       }
 
       if (ev.fellOut) {
@@ -443,37 +589,60 @@ export class MinoGameEngine {
       }
     }
 
+    // Advance interpolated remote partner position before counterweight lift evaluation
+    this.applyInterpolatedRemoteCat(Date.now(), dt);
+
     // Step weight-activated counterweight lifts and transient platform timers
     stepCounterweightLifts(this.platforms, this.cats, dt);
     stepPlatformTimers(this.platforms, dt);
 
     // Story mode checkpoints, environmental beats & chapter goal
     const leadCat = this.cats[0];
+    const localCats = this.coopTransport ? this.cats.slice(0, 1) : this.cats;
     if (this.mode === "story" && leadCat) {
       for (const cp of this.checkpoints) {
-        if (!cp.activated && Math.abs(leadCat.x - cp.x) < 48 && Math.abs(leadCat.y - cp.y) < 70) {
+        if (cp.activated) continue;
+        const reached = localCats.some(
+          (c) => Math.abs(c.x - cp.x) < 48 && Math.abs(c.y - cp.y) < 70,
+        );
+        if (reached) {
           cp.activated = true;
           this.stats.checkpointId = cp.id;
           this.sound.playCheckpoint();
           this.spawnBurst(cp.x + 14, cp.y - 56, 10, PALETTE.ink, 120);
+          this.coopTransport?.sendPacket?.({
+            type: "checkpoint",
+            checkpointId: cp.id,
+            chapterId: this.chapter.id,
+          });
           this.callbacks.onCheckpointReached(this.getStats(), this.cats);
         }
       }
 
       for (const beat of this.storyBeats) {
-        if (!beat.triggered && leadCat.x >= beat.triggerX) {
+        if (!beat.triggered && localCats.some((c) => c.x >= beat.triggerX)) {
           beat.triggered = true;
           this.captionTimer = beat.durationSec;
           this.callbacks.onCaption(beat.text);
         }
       }
 
-      if (!this.goalReached && leadCat.x >= this.chapter.goalX - 55 && Math.abs(leadCat.y - this.chapter.goalY) < 90) {
+      if (
+        !this.goalReached &&
+        localCats.some(
+          (c) => c.x >= this.chapter.goalX - 55 && Math.abs(c.y - this.chapter.goalY) < 90,
+        )
+      ) {
         this.goalReached = true;
         this.stats.score += 250;
         this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
         this.sound.playCheckpoint();
         this.paused = true;
+        this.coopTransport?.sendPacket?.({
+          type: "chapter_complete",
+          chapterId: this.chapter.id,
+          score: this.stats.score,
+        });
         this.callbacks.onChapterCompleted(this.getStats());
       }
     } else if (this.mode === "endless" && leadCat) {
@@ -530,25 +699,171 @@ export class MinoGameEngine {
     }
   }
 
-  private applyRemoteCatSnapshot(snapshot: CoopCatSnapshot): void {
+  private handleRemoteSnapshot(snapshot: CoopCatSnapshot): void {
+    this.remoteInterpolator.push(snapshot, Date.now());
     let guest = this.cats.find((c) => c.id === "p2");
     if (!guest) {
-      guest = createCat("p2", "Sora", snapshot.x, snapshot.y, snapshot.weight);
+      const p1Coat = this.cats[0]?.coatStyle ?? this.activeCoatStyle;
+      guest = createCat(
+        "p2",
+        "Sora",
+        snapshot.x,
+        snapshot.y,
+        snapshot.weight,
+        this.getPartnerCoat(p1Coat),
+      );
       this.cats.push(guest);
       this.coopEnabled = true;
     }
-    guest.x = snapshot.x;
-    guest.y = snapshot.y;
-    guest.vx = snapshot.vx;
-    guest.vy = snapshot.vy;
-    guest.weight = snapshot.weight;
-    guest.facing = snapshot.facing;
-    guest.animState = snapshot.animState;
+  }
+
+  private applyInterpolatedRemoteCat(nowMs: number, animDt: number): void {
+    if (!this.coopTransport) return;
+    const sampled = this.remoteInterpolator.sample(nowMs);
+    if (!sampled) return;
+
+    let guest = this.cats.find((c) => c.id === "p2");
+    if (!guest) {
+      const p1Coat = this.cats[0]?.coatStyle ?? this.activeCoatStyle;
+      guest = createCat(
+        "p2",
+        "Sora",
+        sampled.x,
+        sampled.y,
+        sampled.weight,
+        this.getPartnerCoat(p1Coat),
+      );
+      this.cats.push(guest);
+      this.coopEnabled = true;
+    }
+
+    guest.x = sampled.x;
+    guest.y = sampled.y;
+    guest.vx = sampled.vx;
+    guest.vy = sampled.vy;
+    guest.weight = sampled.weight;
+    guest.facing = sampled.facing;
+    guest.animState = sampled.animState;
+    guest.slamming = sampled.animState === "slam";
     guest.grounded =
-      Math.abs(snapshot.vy) < 15 &&
-      snapshot.animState !== "jump" &&
-      snapshot.animState !== "fall" &&
-      snapshot.animState !== "slam";
+      Math.abs(sampled.vy) < 15 &&
+      sampled.animState !== "jump" &&
+      sampled.animState !== "fall" &&
+      sampled.animState !== "slam";
+    if (animDt > 0) {
+      guest.animTime += animDt;
+    }
+  }
+
+  private handleRemotePacket(packet: CoopPacket): void {
+    switch (packet.type) {
+      case "snapshot":
+        // Handled via onRemoteSnapshot to avoid duplicate interpolation buffer pushes
+        break;
+
+      case "collect": {
+        const item = this.collectibles.find((c) => c.id === packet.itemId);
+        if (!item || item.collected) break;
+        item.collected = true;
+        const guest = this.cats.find((c) => c.id === "p2");
+        const mult = getScoreMultiplier(guest?.weight ?? 24);
+        this.stats.treats += 1;
+        if (item.kind === "can") {
+          this.stats.cans += 1;
+          this.stats.score += 50 * mult;
+          this.sound.playCan();
+          this.spawnBurst(item.x, item.y, 12, PALETTE.ink, 170);
+        } else {
+          this.stats.score += 10 * mult;
+          this.sound.playKibble();
+          this.spawnBurst(item.x, item.y, 6, PALETTE.graphite, 110);
+        }
+        this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+        break;
+      }
+
+      case "fragile_break": {
+        const plat = this.platforms.find((p) => p.id === packet.platformId);
+        if (!plat || plat.broken) break;
+        plat.broken = true;
+        plat.breakTimer = 0.6;
+        this.stats.brokenSkylights += 1;
+        this.stats.score += 75;
+        this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+        this.sound.playBreak();
+        this.triggerShake(0.18, 6);
+        this.spawnBurst(plat.x + plat.width * 0.5, plat.y, 12, PALETTE.ink, 190);
+        break;
+      }
+
+      case "checkpoint": {
+        if (this.mode !== "story" || packet.chapterId !== this.chapter.id) break;
+        const cp = this.checkpoints.find((c) => c.id === packet.checkpointId);
+        if (!cp || cp.activated) break;
+        cp.activated = true;
+        this.stats.checkpointId = cp.id;
+        this.sound.playCheckpoint();
+        this.spawnBurst(cp.x + 14, cp.y - 56, 10, PALETTE.ink, 120);
+        this.callbacks.onCheckpointReached(this.getStats(), this.cats);
+        break;
+      }
+
+      case "chapter_sync": {
+        if (this.mode !== "story") break;
+        if (this.chapter.id !== packet.chapterId) {
+          const candidate = this.loadChapterSafe(packet.chapterId);
+          if (candidate.id === packet.chapterId) {
+            this.prepareWorld(
+              "story",
+              true,
+              packet.checkpointId
+                ? {
+                    checkpointId: packet.checkpointId,
+                    weight: Math.round(this.cats[0]?.weight ?? 24),
+                    treats: this.stats.treats,
+                    score: this.stats.score,
+                  }
+                : undefined,
+              this.activeCoatStyle,
+              packet.chapterId,
+              true,
+            );
+            this.pushHud();
+            this.renderOnce();
+          }
+          break;
+        }
+        if (packet.checkpointId) {
+          const cp = this.checkpoints.find((c) => c.id === packet.checkpointId);
+          if (cp && !cp.activated) {
+            cp.activated = true;
+            this.stats.checkpointId = cp.id;
+          }
+        }
+        break;
+      }
+
+      case "chapter_complete": {
+        if (this.mode !== "story" || packet.chapterId !== this.chapter.id || this.goalReached) {
+          break;
+        }
+        this.goalReached = true;
+        this.stats.score = Math.max(this.stats.score, packet.score);
+        this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+        this.sound.playCheckpoint();
+        this.paused = true;
+        this.callbacks.onChapterCompleted(this.getStats());
+        break;
+      }
+
+      case "ping": {
+        this.coopTransport?.sendPacket?.({ type: "pong", sentAt: packet.sentAt });
+        break;
+      }
+
+      case "pong":
+        break;
+    }
   }
 
   private respawnCat(cat: CatEntity): void {
@@ -619,6 +934,7 @@ export class MinoGameEngine {
       particles: this.particles,
       goalX: this.mode === "story" ? this.chapter.goalX : undefined,
       goalY: this.mode === "story" ? this.chapter.goalY : undefined,
+      windZones: this.windZones,
     });
   }
 }
