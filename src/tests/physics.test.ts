@@ -392,4 +392,44 @@ describe("weight-based cat physics", () => {
     expect(cat.x).toBeGreaterThan(crate.x + crate.width + 20);
     expect(cat.grounded).toBe(true);
   });
+
+  it("allows agile (light/normal) cats to wall-slide and wall-kick off tall building sides, while heavy cats cannot", () => {
+    const tallWall: Platform = { id: "tall-roof", x: 200, y: 120, width: 200, height: 340, kind: "roof" };
+
+    // Light cat presses against left side of tall roof while falling -> wall-slides then kicks off!
+    const agile = createCat("p1", "Mino", 174, 240, 22);
+    agile.vx = 180;
+    agile.vy = 260;
+    const slideEv = stepCatPhysics(agile, { ...IDLE_INPUT, moveX: 1 }, [tallWall], [], 1 / 60);
+    expect(slideEv.wallSliding).toBe(true);
+    expect(agile.vy).toBeLessThanOrEqual(PHYSICS.wallSlideMaxSpeed + 1);
+    expect(agile.wallSlideDir).toBe(1);
+
+    const kickEv = stepCatPhysics(
+      agile,
+      { ...IDLE_INPUT, moveX: -1, jumpPressed: true, jumpHeld: true },
+      [tallWall],
+      [],
+      1 / 60,
+    );
+    expect(kickEv.wallKicked).toBe(true);
+    expect(kickEv.jumped).toBe(true);
+    expect(agile.vx).toBeLessThan(-200);
+    expect(agile.vy).toBeLessThan(-400);
+
+    // Heavy cat (>= 68) cannot wall-slide or wall-kick
+    const heavy = createCat("p1", "Chonk", 168, 240, 88);
+    heavy.vx = 180;
+    heavy.vy = 260;
+    const heavySlide = stepCatPhysics(heavy, { ...IDLE_INPUT, moveX: 1 }, [tallWall], [], 1 / 60);
+    expect(heavySlide.wallSliding).toBe(false);
+    const heavyKick = stepCatPhysics(
+      heavy,
+      { ...IDLE_INPUT, moveX: -1, jumpPressed: true, jumpHeld: true },
+      [tallWall],
+      [],
+      1 / 60,
+    );
+    expect(heavyKick.wallKicked).toBe(false);
+  });
 });

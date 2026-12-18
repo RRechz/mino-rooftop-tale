@@ -418,11 +418,12 @@ export class SoundEngine {
     });
   }
 
-  public playKibble(): void {
+  public playKibble(combo = 1): void {
+    const stepBoost = Math.min(0.28, Math.max(0, combo - 1) * 0.045);
     this.playSample("crunch", {
       volume: 0.54,
-      rate: 1.04,
-      jitter: 0.06,
+      rate: 1.02 + stepBoost,
+      jitter: 0.05,
       pan: (Math.random() - 0.5) * 0.18,
       maxDuration: 0.34,
       fadeIn: 0.006,

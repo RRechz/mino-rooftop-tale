@@ -1,5 +1,5 @@
 import "./style.css";
-import { MinoGameEngine } from "./engine/gameLoop";
+import { MinoGameEngine, type LoreEntry } from "./engine/gameLoop";
 import { InputManager } from "./engine/input";
 import { MenuFocusController } from "./engine/menuNav";
 import { getCoatSwipeLabel, getWeightTier, getWeightTierLabel } from "./engine/physics";
@@ -154,6 +154,10 @@ const livesPipsEl = byId<HTMLElement>("lives-pips");
 const livesCountEl = byId<HTMLElement>("lives-count");
 const healHintEl = byId<HTMLElement>("heal-hint");
 const chapterBadge = byId<HTMLElement>("chapter-badge");
+const chapterProgressWrap = byId<HTMLElement>("chapter-progress-wrap");
+const chapterProgressFill = byId<HTMLElement>("chapter-progress-fill");
+const chapterProgressPct = byId<HTMLElement>("chapter-progress-pct");
+const comboPill = byId<HTMLElement>("combo-pill");
 const gamepadPill = byId<HTMLElement>("gamepad-pill");
 const coopPill = byId<HTMLElement>("coop-pill");
 const savePill = byId<HTMLElement>("save-pill");
@@ -173,6 +177,9 @@ const touchRightBtn = byId<HTMLButtonElement>("touch-right-btn");
 const overlayEl = byId<HTMLElement>("overlay");
 const overlayTitle = byId<HTMLElement>("overlay-title");
 const overlaySubtitle = byId<HTMLElement>("overlay-subtitle");
+const completionCardEl = byId<HTMLElement>("completion-card");
+const completionRatingEl = byId<HTMLElement>("completion-rating");
+const completionMetricsEl = byId<HTMLElement>("completion-metrics");
 const resumeBanner = byId<HTMLElement>("resume-banner");
 const resumeLabel = byId<HTMLElement>("resume-label");
 const resumeDetail = byId<HTMLElement>("resume-detail");
@@ -185,6 +192,112 @@ const startEndlessBtn = byId<HTMLButtonElement>("start-endless-btn");
 const startLocalCoopBtn = byId<HTMLButtonElement>("start-local-coop-btn");
 const startCoopSub = byId<HTMLElement>("start-coop-sub");
 const openOnlineBtn = byId<HTMLButtonElement>("open-online-btn");
+const openJournalBtn = byId<HTMLButtonElement>("open-journal-btn");
+const journalCountEl = byId<HTMLElement>("journal-count");
+const journalPanel = byId<HTMLElement>("journal-panel");
+const closeJournalBtn = byId<HTMLButtonElement>("close-journal-btn");
+const journalListEl = byId<HTMLElement>("journal-list");
+
+const LORE_STORAGE_KEY = "mino.loreJournal.v1";
+const loreJournal: LoreEntry[] = loadLoreJournal();
+
+function loadLoreJournal(): LoreEntry[] {
+  try {
+    const raw = localStorage.getItem(LORE_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is LoreEntry =>
+        Boolean(
+          item &&
+            typeof item.id === "string" &&
+            typeof item.chapterId === "string" &&
+            typeof item.title === "string" &&
+            typeof item.text === "string",
+        ),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function recordLoreEntry(entry: LoreEntry): void {
+  if (loreJournal.some((e) => e.id === entry.id)) return;
+  loreJournal.push(entry);
+  if (loreJournal.length > 80) {
+    loreJournal.shift();
+  }
+  try {
+    localStorage.setItem(LORE_STORAGE_KEY, JSON.stringify(loreJournal));
+  } catch {
+    // Ignore quota errors in private browsing
+  }
+  renderLoreJournal();
+}
+
+function renderLoreJournal(): void {
+  journalCountEl.textContent = String(loreJournal.length);
+  journalListEl.innerHTML = "";
+  if (loreJournal.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent =
+      "Henüz not birikmedi. Çatılarda, bina içlerinde ve mahalle sohbetlerinde durup dinledikçe günlüğün dolacak.";
+    journalListEl.appendChild(empty);
+    return;
+  }
+  for (let i = loreJournal.length - 1; i >= 0; i--) {
+    const entry = loreJournal[i];
+    const item = document.createElement("article");
+    item.className = "journal-item";
+    const title = document.createElement("span");
+    title.className = "journal-item-title";
+    title.textContent = entry.title;
+    const body = document.createElement("p");
+    body.textContent = entry.text;
+    item.append(title, body);
+    journalListEl.appendChild(item);
+  }
+}
+
+function renderCompletionReport(stats: {
+  score: number;
+  treats: number;
+  comfortedHumans?: number;
+  brokenObstacles?: number;
+  lives?: number;
+  maxLives?: number;
+}): void {
+  const lives = stats.lives ?? 9;
+  const maxLives = stats.maxLives ?? 9;
+  const comforted = stats.comfortedHumans ?? 0;
+  const brokenObs = stats.brokenObstacles ?? 0;
+
+  let stars = 1;
+  if (stats.score >= 550 || stats.treats >= 12 || comforted >= 1) stars = 2;
+  if (stats.score >= 950 && lives >= 7 && (comforted >= 1 || stats.treats >= 18)) stars = 3;
+
+  completionRatingEl.textContent = `${"★".repeat(stars)}${"☆".repeat(3 - stars)}`;
+  completionMetricsEl.innerHTML = "";
+
+  const metrics: Array<[string, string]> = [
+    ["Skor", String(stats.score)],
+    ["Mama", `×${stats.treats}`],
+    ["Can", `${lives}/${maxLives}`],
+    ["Teselli", String(comforted)],
+    ["Engel", String(brokenObs)],
+  ];
+  for (const [label, value] of metrics) {
+    const chip = document.createElement("span");
+    chip.className = "metric-chip tabular";
+    const small = document.createElement("small");
+    small.textContent = label;
+    chip.append(small, document.createTextNode(value));
+    completionMetricsEl.appendChild(chip);
+  }
+  completionCardEl.classList.remove("hidden");
+}
 
 const onlinePanel = byId<HTMLElement>("online-panel");
 const closeOnlineBtn = byId<HTMLButtonElement>("close-online-btn");
@@ -297,6 +410,19 @@ const engine = new MinoGameEngine(
       const tier = getWeightTier(hud.weight);
       weightTierEl.textContent = getWeightTierLabel(tier);
       chapterBadge.textContent = hud.chapterLabel;
+      if (hud.chapterProgress !== null) {
+        chapterProgressWrap.classList.remove("hidden");
+        chapterProgressFill.style.transform = `scaleX(${hud.chapterProgress / 100})`;
+        chapterProgressPct.textContent = `${hud.chapterProgress}%`;
+      } else {
+        chapterProgressWrap.classList.add("hidden");
+      }
+      if (hud.combo >= 2) {
+        comboPill.textContent = `KOMBO ×${hud.combo}`;
+        comboPill.classList.remove("hidden");
+      } else {
+        comboPill.classList.add("hidden");
+      }
       treatCountEl.textContent = `× ${hud.treats}`;
       scoreReadout.textContent = `${hud.score}`;
       coopPill.classList.toggle("hidden", !hud.coopActive);
@@ -397,13 +523,18 @@ const engine = new MinoGameEngine(
         overlaySubtitle.textContent = `Suskun şehirde son fener yandı · Skor: ${stats.score} · Mama: ${stats.treats}${unlockText}`;
       }
 
+      renderCompletionReport(stats);
       overlayEl.classList.remove("hidden");
       syncTouchControlsVisibility();
       refreshAllMenuUi();
     },
+    onLoreDiscovered: (entry) => {
+      recordLoreEntry(entry);
+    },
     onGameOver: (stats) => {
       pendingGameOverRetry = true;
       pendingNextChapterId = null;
+      completionCardEl.classList.add("hidden");
       overlayTitle.textContent = "9 CAN BİTTİ";
       overlaySubtitle.textContent = `Skor: ${stats.score} · İpucu: Şişmanken kilo yakarak can yenileyebilirsin!`;
       overlayEl.classList.remove("hidden");
@@ -642,7 +773,9 @@ function refreshAllMenuUi(): void {
 function showGameplay(): void {
   pendingNextChapterId = null;
   pendingGameOverRetry = false;
+  completionCardEl.classList.add("hidden");
   onlinePanel.classList.add("hidden");
+  journalPanel.classList.add("hidden");
   importSaveDrawer.classList.add("hidden");
   overlayEl.classList.add("hidden");
   hudEl.classList.remove("hidden");
@@ -654,6 +787,7 @@ function showGameplay(): void {
 function pauseActiveGame(): void {
   persistCurrentSession();
   pendingNextChapterId = null;
+  completionCardEl.classList.add("hidden");
   engine.setPaused(true);
   overlayTitle.textContent = "DURAKLATILDI";
   overlaySubtitle.textContent = "İlerleme otomatik kaydedildi — başka cihazda devam etmeye hazır.";
@@ -734,6 +868,11 @@ function handleBackOrPauseAction(): void {
     }
     if (!onlinePanel.classList.contains("hidden")) {
       onlinePanel.classList.add("hidden");
+      menuFocus.reset();
+      return;
+    }
+    if (!journalPanel.classList.contains("hidden")) {
+      journalPanel.classList.add("hidden");
       menuFocus.reset();
       return;
     }
@@ -972,6 +1111,7 @@ startLocalCoopBtn.addEventListener("click", () => {
 });
 
 openOnlineBtn.addEventListener("click", () => {
+  journalPanel.classList.add("hidden");
   onlinePanel.classList.toggle("hidden");
   menuFocus.reset();
   if (!onlinePanel.classList.contains("hidden")) {
@@ -988,6 +1128,19 @@ closeOnlineBtn.addEventListener("click", () => {
   importSaveDrawer.classList.add("hidden");
   menuFocus.reset();
 });
+
+openJournalBtn.addEventListener("click", () => {
+  onlinePanel.classList.add("hidden");
+  journalPanel.classList.toggle("hidden");
+  renderLoreJournal();
+  menuFocus.reset();
+});
+
+closeJournalBtn.addEventListener("click", () => {
+  journalPanel.classList.add("hidden");
+  menuFocus.reset();
+});
+renderLoreJournal();
 
 modeLocalBtn.addEventListener("click", () => setTransportMode("local-sim"));
 modeLanBtn.addEventListener("click", () => setTransportMode("lan"));

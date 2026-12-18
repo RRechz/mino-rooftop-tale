@@ -51,6 +51,9 @@ export const PHYSICS = {
   swipeDuration: 0.24,
   swipeCooldown: 0.42,
   meowDuration: 1.15,
+  wallSlideMaxSpeed: 195,
+  wallKickSpeedX: 325,
+  wallCoyoteDuration: 0.14,
 } as const;
 
 /**
@@ -181,6 +184,8 @@ export function computeAwningBounceVelocity(
 
 export interface StepCatEvents {
   jumped: boolean;
+  wallKicked?: boolean;
+  wallSliding?: boolean;
   landedImpact: number; // 0 if didn't land, otherwise impact intensity 0..1
   burnedWeight: boolean;
   brokePlatformIds: string[];
@@ -251,6 +256,8 @@ export function createCat(
     swipeCooldown: 0,
     swipePower: getCoatSwipePower(resolvedCoat),
     pettedTimer: 0,
+    wallSlideDir: 0,
+    wallCoyoteTimer: 0,
   };
 }
 
@@ -265,6 +272,8 @@ export function stepCatPhysics(
 ): StepCatEvents {
   const events: StepCatEvents = {
     jumped: false,
+    wallKicked: false,
+    wallSliding: false,
     landedImpact: 0,
     burnedWeight: false,
     brokePlatformIds: [],
@@ -285,6 +294,10 @@ export function stepCatPhysics(
   cat.burnTimer = Math.max(0, cat.burnTimer - dt);
   cat.jumpBufferTimer = Math.max(0, cat.jumpBufferTimer - dt);
   cat.coyoteTimer = cat.grounded ? PHYSICS.coyoteDuration : Math.max(0, cat.coyoteTimer - dt);
+  cat.wallCoyoteTimer = Math.max(0, (cat.wallCoyoteTimer ?? 0) - dt);
+  if (cat.grounded || cat.wallCoyoteTimer <= 0) {
+    cat.wallSlideDir = 0;
+  }
   cat.invulnTimer = Math.max(0, cat.invulnTimer - dt);
   cat.healFlashTimer = Math.max(0, cat.healFlashTimer - dt);
   cat.meowTimer = Math.max(0, cat.meowTimer - dt);
@@ -425,16 +438,37 @@ export function stepCatPhysics(
     }
   }
 
-  // Jump execution with coyote time & jump buffering
+  // Jump execution with coyote time, jump buffering & agile wall-kick
   if (cat.jumpBufferTimer > 0 && cat.coyoteTimer > 0) {
     cat.vy = -computeJumpVelocity(cat.weight);
     cat.grounded = false;
     cat.coyoteTimer = 0;
     cat.jumpBufferTimer = 0;
+    cat.wallCoyoteTimer = 0;
+    cat.wallSlideDir = 0;
     cat.slamming = false;
     cat.squashX = 0.82;
     cat.squashY = 1.24;
     events.jumped = true;
+  } else if (
+    cat.jumpBufferTimer > 0 &&
+    !cat.grounded &&
+    (cat.wallCoyoteTimer ?? 0) > 0 &&
+    (cat.wallSlideDir ?? 0) !== 0 &&
+    cat.weight < PHYSICS.heavyBreakThreshold
+  ) {
+    const pushDir = -(cat.wallSlideDir as 1 | -1) as 1 | -1;
+    cat.vx = pushDir * PHYSICS.wallKickSpeedX;
+    cat.vy = -computeJumpVelocity(cat.weight) * 0.94;
+    cat.facing = pushDir;
+    cat.jumpBufferTimer = 0;
+    cat.wallCoyoteTimer = 0;
+    cat.wallSlideDir = 0;
+    cat.slamming = false;
+    cat.squashX = 0.78;
+    cat.squashY = 1.28;
+    events.jumped = true;
+    events.wallKicked = true;
   }
 
   // Variable jump height (short tap vs hold)
@@ -461,10 +495,11 @@ export function stepCatPhysics(
   }
   cat.vy = Math.min(PHYSICS.maxFallSpeed, nextVy);
 
-  // Horizontal integration + solid wall collision (with ledge corner-forgiveness)
+  // Horizontal integration + solid wall collision (with ledge corner-forgiveness & agile wall-slide)
   const prevX = cat.x;
   const prevY = cat.y;
   const forgiveness = PHYSICS.ledgeCornerForgiveness;
+  let wallTouchDir: -1 | 0 | 1 = 0;
   cat.x += cat.vx * dt;
   for (const p of platforms) {
     if (p.broken || p.kind === "bridge" || p.kind === "awning" || p.kind === "lift") continue;
@@ -476,9 +511,32 @@ export function stepCatPhysics(
     if (cat.vx > 0 && cat.x + halfW > p.x && cat.x - halfW < p.x) {
       cat.x = p.x - halfW;
       cat.vx = 0;
+      if (!cat.grounded && p.height >= 48) {
+        wallTouchDir = 1;
+      }
     } else if (cat.vx < 0 && cat.x - halfW < p.x + p.width && cat.x + halfW > p.x + p.width) {
       cat.x = p.x + p.width + halfW;
       cat.vx = 0;
+      if (!cat.grounded && p.height >= 48) {
+        wallTouchDir = -1;
+      }
+    } else if (!cat.grounded && p.height >= 48 && Math.abs(input.moveX) > 0.15) {
+      // Also detect pressing directly into a wall while already flush against it
+      if (input.moveX > 0 && Math.abs(cat.x + halfW - p.x) <= 2.5) {
+        wallTouchDir = 1;
+      } else if (input.moveX < 0 && Math.abs(cat.x - halfW - (p.x + p.width)) <= 2.5) {
+        wallTouchDir = -1;
+      }
+    }
+  }
+
+  // Agile cats (light/normal) briefly grip tall walls with their claws for a wall-slide & wall-kick!
+  if (wallTouchDir !== 0 && !cat.grounded && cat.weight < PHYSICS.heavyBreakThreshold) {
+    cat.wallSlideDir = wallTouchDir;
+    cat.wallCoyoteTimer = PHYSICS.wallCoyoteDuration;
+    if (cat.vy > 0 && !input.slamHeld) {
+      cat.vy = Math.min(cat.vy, PHYSICS.wallSlideMaxSpeed);
+      events.wallSliding = true;
     }
   }
 

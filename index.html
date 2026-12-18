@@ -39,7 +39,14 @@
 
         <div class="hud-center">
           <span id="chapter-badge" class="chapter-badge">BÖLÜM 01 · SESSİZ ÇATILAR</span>
+          <div id="chapter-progress-wrap" class="chapter-progress-wrap hidden" aria-hidden="true">
+            <div class="chapter-progress-track">
+              <div id="chapter-progress-fill" class="chapter-progress-fill"></div>
+            </div>
+            <span id="chapter-progress-pct" class="chapter-progress-pct tabular">0%</span>
+          </div>
           <span id="status-pills" class="status-pills">
+            <span id="combo-pill" class="pill hidden">KOMBO ×2</span>
             <span id="gamepad-pill" class="pill hidden">GAMEPAD</span>
             <span id="coop-pill" class="pill hidden">CO-OP</span>
             <span id="save-pill" class="pill hidden">KAYDEDİLDİ</span>
@@ -128,6 +135,14 @@
             </div>
           </div>
 
+          <div id="completion-card" class="completion-card hidden" aria-live="polite">
+            <div class="completion-head">
+              <span class="completion-kicker">BÖLÜM RAPORU</span>
+              <span id="completion-rating" class="completion-rating" aria-label="Pati derecesi">★★★</span>
+            </div>
+            <div id="completion-metrics" class="completion-metrics"></div>
+          </div>
+
           <div id="resume-banner" class="resume-banner hidden">
             <div>
               <strong id="resume-label">Kaldığın yer hazır</strong>
@@ -165,6 +180,22 @@
               <span>Online / LAN &amp; Play Games</span>
               <small>Oda kodu, LAN, WebRTC ve bulut kayıt</small>
             </button>
+          </div>
+
+          <div class="journal-bar">
+            <button id="open-journal-btn" class="text-btn journal-trigger" type="button">
+              Şehir Günlüğü (<span id="journal-count" class="tabular">0</span> not)
+            </button>
+            <span class="muted journal-hint">Keşfedilen hikâye anıları ve mahalle sohbetleri</span>
+          </div>
+
+          <!-- Istanbul Story & Overheard Lore Journal (toggled) -->
+          <div id="journal-panel" class="sub-panel hidden">
+            <div class="sub-panel-head">
+              <h2>Şehir Günlüğü — Suskun Şehir Notları</h2>
+              <button id="close-journal-btn" class="text-btn" type="button">Kapat</button>
+            </div>
+            <div id="journal-list" class="journal-list"></div>
           </div>
 
           <!-- Online / LAN / Save Panel (toggled) -->

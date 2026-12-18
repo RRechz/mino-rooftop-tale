@@ -178,6 +178,38 @@ body,
   text-transform: uppercase;
 }
 
+.chapter-progress-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chapter-progress-track {
+  width: 116px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--mist);
+  border: 1px solid var(--taupe);
+  overflow: hidden;
+}
+
+.chapter-progress-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 140ms ease-out;
+  will-change: transform;
+}
+
+.chapter-progress-pct {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--slate);
+  min-width: 26px;
+}
+
 .status-pills {
   display: flex;
   gap: 6px;
@@ -553,6 +585,113 @@ body,
 .state-arrow {
   font-size: 12px;
   color: var(--slate);
+}
+
+.completion-card {
+  margin-top: 14px;
+  padding: 12px 15px;
+  border-radius: 16px;
+  border: 1.5px solid var(--ink);
+  background: var(--mist);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.completion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.completion-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--slate);
+}
+
+.completion-rating {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+
+.completion-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 1px solid var(--taupe);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.metric-chip small {
+  font-weight: 600;
+  color: var(--slate);
+}
+
+.journal-bar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.journal-trigger {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.journal-hint {
+  font-size: 11px;
+}
+
+.journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 185px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.journal-item {
+  background: var(--cream);
+  border-radius: 12px;
+  border: 1px solid var(--taupe);
+  padding: 8px 11px;
+}
+
+.journal-item-title {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--slate);
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.journal-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
 }
 
 .resume-banner {

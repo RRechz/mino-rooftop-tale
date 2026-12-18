@@ -20,6 +20,7 @@ import type {
   CoatStyle,
   Collectible,
   DogNpc,
+  FloatingCallout,
   GameMode,
   HumanNpc,
   InteriorZone,
@@ -56,6 +57,13 @@ export interface StartGameOptions {
   };
 }
 
+export interface LoreEntry {
+  id: string;
+  chapterId: string;
+  title: string;
+  text: string;
+}
+
 export interface GameHudUpdate {
   weight: number;
   treats: number;
@@ -66,6 +74,8 @@ export interface GameHudUpdate {
   maxLives: number;
   healProgress: number;
   coatStyle: CoatStyle;
+  chapterProgress: number | null; // 0..100 in story mode, null in endless
+  combo: number;
 }
 
 export interface GameCallbacks {
@@ -75,6 +85,7 @@ export interface GameCallbacks {
   onCheckpointReached: (stats: RuntimeStats, cats: CatEntity[]) => void;
   onChapterCompleted: (stats: RuntimeStats) => void;
   onGameOver?: (stats: RuntimeStats) => void;
+  onLoreDiscovered?: (entry: LoreEntry) => void;
 }
 
 const FIXED_DT = 1 / 120;
@@ -111,9 +122,13 @@ export class MinoGameEngine {
   private storyBeats: StoryBeat[] = [];
   private cats: CatEntity[] = [];
   private particles: Particle[] = [];
+  private callouts: FloatingCallout[] = [];
   private stepTimers: Record<"p1" | "p2", number> = { p1: 0.08, p2: 0.08 };
   private justAteTimers: Record<"p1" | "p2", number> = { p1: 0, p2: 0 };
   private purrCooldown = 0;
+  private hitStopTimer = 0;
+  private comboCount = 0;
+  private comboTimer = 0;
   private lastConvCaptionKey = "";
   private lastHudKey = "";
   private gameOverTriggered = false;
@@ -337,6 +352,10 @@ export class MinoGameEngine {
     this.goalReached = false;
     this.gameOverTriggered = false;
     this.particles = [];
+    this.callouts = [];
+    this.hitStopTimer = 0;
+    this.comboCount = 0;
+    this.comboTimer = 0;
     this.captionTimer = 0;
     this.purrCooldown = 0;
     this.lastConvCaptionKey = "";
@@ -458,8 +477,21 @@ export class MinoGameEngine {
     const seg = generateEndlessSegment(this.endlessNextX, this.endlessSeed);
     this.platforms.push(...seg.platforms);
     this.collectibles.push(...seg.collectibles);
+    this.obstacles.push(...seg.obstacles);
+    this.catNpcs.push(...seg.catNpcs);
+    this.dogs.push(...seg.dogs);
     this.endlessNextX = seg.nextX;
     this.endlessSeed += 6;
+
+    // Prune far-offscreen entities behind camera so Endless Mode stays 60 FPS indefinitely
+    const pruneX = this.cameraX - 950;
+    if (pruneX > 200) {
+      this.platforms = this.platforms.filter((p) => p.x + p.width > pruneX);
+      this.collectibles = this.collectibles.filter((c) => !c.collected && c.x > pruneX);
+      this.obstacles = this.obstacles.filter((o) => !o.broken && o.x + o.width > pruneX);
+      this.catNpcs = this.catNpcs.filter((c) => c.x > pruneX);
+      this.dogs = this.dogs.filter((d) => d.patrolMaxX > pruneX);
+    }
   }
 
   private loop = (timestamp: number): void => {
@@ -544,6 +576,19 @@ export class MinoGameEngine {
     if (this.purrCooldown > 0) {
       this.purrCooldown = Math.max(0, this.purrCooldown - dt);
     }
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (this.comboTimer === 0) {
+        this.comboCount = 0;
+      }
+    }
+
+    // Crisp tactile hit-stop (35-50ms) on heavy impacts — keeps particles/callouts alive while pausing physics!
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+      this.updateCallouts(dt);
+      return;
+    }
 
     for (const cat of this.cats) {
       const input = cat.id === "p1" ? p1Input : p2Input;
@@ -562,13 +607,30 @@ export class MinoGameEngine {
       if (ev.healedLife) {
         this.sound.playHealLife();
         this.spawnBurst(cat.x, cat.y - 24, 14, PALETTE.ink, 155);
+        this.spawnCallout(cat.x, cat.y - 52, "+1 CAN ♥", "heal");
         this.captionTimer = Math.max(this.captionTimer, 2.8);
         this.callbacks.onCaption("Şişmanken zayıfladın — +1 can yenilendi!");
       }
 
-      if (ev.jumped) {
+      if (ev.wallKicked) {
+        this.sound.playJump(Math.max(0, cat.weight - 14));
+        this.spawnBurst(cat.x - cat.facing * 14, cat.y - 14, 7, PALETTE.taupe, 130);
+        this.spawnCallout(cat.x, cat.y - 44, "TIRMAN!", "normal");
+      } else if (ev.jumped) {
         this.sound.playJump(cat.weight);
         this.spawnBurst(cat.x, cat.y, 5, PALETTE.taupe, 90);
+      }
+      if (ev.wallSliding && this.particles.length < 110 && Math.random() < dt * 16) {
+        this.particles.push({
+          x: cat.x + (cat.wallSlideDir ?? 1) * 14,
+          y: cat.y - 12 - Math.random() * 14,
+          vx: -(cat.wallSlideDir ?? 1) * (15 + Math.random() * 25),
+          vy: -30 - Math.random() * 25,
+          radius: 1.8,
+          life: 0.22,
+          maxLife: 0.22,
+          color: PALETTE.taupe,
+        });
       }
       if (ev.bouncedAwningId) {
         this.sound.playJump(ev.superBounced ? 0 : Math.max(0, cat.weight - 30));
@@ -580,6 +642,11 @@ export class MinoGameEngine {
           ev.superBounced ? 190 : 120,
         );
         if (ev.superBounced) {
+          const streak = this.bumpCombo();
+          const bonus = 30 * streak;
+          this.stats.score += bonus;
+          this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+          this.spawnCallout(cat.x, cat.y - 46, `SÜPER ZIPLA! +${bonus}`, "accent");
           this.triggerShake(0.18, 6.5);
           this.input.triggerInputRumble(cat.id, 0.55, 0.35, 130);
         } else {
@@ -624,12 +691,16 @@ export class MinoGameEngine {
       }
 
       if (ev.brokePlatformIds.length > 0) {
+        const streak = this.bumpCombo();
+        const pts = 75 * ev.brokePlatformIds.length * streak;
         this.stats.brokenSkylights += ev.brokePlatformIds.length;
-        this.stats.score += 75 * ev.brokePlatformIds.length;
+        this.stats.score += pts;
         this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
         this.sound.playBreak();
+        this.triggerHitStop(0.042);
         this.triggerShake(0.24, 9);
         this.spawnBurst(cat.x, cat.y, 14, PALETTE.ink, 210);
+        this.spawnCallout(cat.x, cat.y - 42, `CAM KIRILDI! +${pts}`, "accent");
         this.input.triggerInputRumble(cat.id, 0.78, 0.55, 175);
         for (const platformId of ev.brokePlatformIds) {
           this.coopTransport?.sendPacket?.({
@@ -661,20 +732,35 @@ export class MinoGameEngine {
 
       for (const item of ev.collected) {
         const mult = getScoreMultiplier(cat.weight);
+        const streak = this.bumpCombo();
         this.stats.treats += 1;
         this.justAteTimers[cat.id] = Math.max(
           this.justAteTimers[cat.id],
           item.kind === "can" ? 1.1 : 0.65,
         );
         if (item.kind === "can") {
+          const pts = 50 * mult + (streak > 1 ? 15 * streak : 0);
           this.stats.cans += 1;
-          this.stats.score += 50 * mult;
+          this.stats.score += pts;
           this.sound.playCan();
           this.spawnBurst(item.x, item.y, 12, PALETTE.ink, 170);
+          this.spawnCallout(
+            item.x,
+            item.y - 22,
+            streak > 1 ? `+${pts} ×${streak}` : `+${pts}`,
+            "accent",
+          );
         } else {
-          this.stats.score += 10 * mult;
-          this.sound.playKibble();
+          const pts = 10 * mult + (streak > 1 ? 5 * (streak - 1) : 0);
+          this.stats.score += pts;
+          this.sound.playKibble(this.comboCount);
           this.spawnBurst(item.x, item.y, 6, PALETTE.graphite, 110);
+          this.spawnCallout(
+            item.x,
+            item.y - 18,
+            this.comboCount >= 3 ? `+${pts} · ×${streak}` : `+${pts}`,
+            this.comboCount >= 3 ? "accent" : "normal",
+          );
         }
         this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
         this.coopTransport?.sendPacket?.({
@@ -727,7 +813,10 @@ export class MinoGameEngine {
       this.spawnBurst(obs.x + obs.width * 0.5, obs.y + obs.height * 0.5, 6, PALETTE.graphite, 125);
     }
     for (const br of livingEvents.brokenObstacles) {
+      const streak = this.bumpCombo();
+      const pts = 40 * streak;
       this.sound.playBreak();
+      this.triggerHitStop(0.036);
       this.triggerShake(0.18, 6);
       this.spawnBurst(
         br.obstacle.x + br.obstacle.width * 0.5,
@@ -736,14 +825,24 @@ export class MinoGameEngine {
         PALETTE.ink,
         195,
       );
-      this.stats.score += 40;
+      this.spawnCallout(
+        br.obstacle.x + br.obstacle.width * 0.5,
+        br.obstacle.y - 12,
+        `KIRILDI! +${pts}`,
+        "accent",
+      );
+      this.stats.score += pts;
       this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
       this.stats.brokenObstacles = (this.stats.brokenObstacles ?? 0) + 1;
     }
     for (const rep of livingEvents.repelledDogs) {
+      const streak = this.bumpCombo();
+      const pts = 35 * streak;
       this.sound.playDogBark();
+      this.triggerHitStop(0.038);
       this.spawnBurst(rep.dog.x, rep.dog.y - 20, 10, PALETTE.ink, 175);
-      this.stats.score += 35;
+      this.spawnCallout(rep.dog.x, rep.dog.y - 44, `PATİ! +${pts}`, "accent");
+      this.stats.score += pts;
       this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
     }
     if (livingEvents.dogBarkedIds.length > 0) {
@@ -752,8 +851,10 @@ export class MinoGameEngine {
     for (const bite of livingEvents.dogBitCats) {
       if (!bite.damaged) continue;
       this.sound.playHurt();
+      this.triggerHitStop(0.05);
       this.triggerShake(0.24, 8.5);
       this.spawnBurst(bite.cat.x, bite.cat.y - 16, 12, PALETTE.ink, 180);
+      this.spawnCallout(bite.cat.x, bite.cat.y - 46, "-1 CAN", "heal");
       this.input.triggerInputRumble(bite.cat.id, 0.85, 0.6, 190);
       if (bite.gameOver && !this.gameOverTriggered) {
         this.triggerGameOver();
@@ -763,6 +864,7 @@ export class MinoGameEngine {
     for (const comf of livingEvents.comfortedHumans) {
       this.sound.playComfort();
       this.spawnBurst(comf.human.x, comf.human.y - 42, 10, PALETTE.taupe, 110);
+      this.spawnCallout(comf.human.x, comf.human.y - 68, "♥ MORAL +80", "heal");
       this.stats.score += 80;
       this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
       this.stats.comfortedHumans = (this.stats.comfortedHumans ?? 0) + 1;
@@ -783,7 +885,14 @@ export class MinoGameEngine {
       if (key !== this.lastConvCaptionKey && this.captionTimer <= 0.15) {
         this.lastConvCaptionKey = key;
         this.captionTimer = 3.2;
-        this.callbacks.onCaption(`${conv.speakerName}: "${conv.text}"`);
+        const formatted = `${conv.speakerName}: "${conv.text}"`;
+        this.callbacks.onCaption(formatted);
+        this.callbacks.onLoreDiscovered?.({
+          id: `conv:${key}`,
+          chapterId: this.chapter.id,
+          title: `${this.chapter.code} · Mahalle Sohbeti`,
+          text: formatted,
+        });
       }
     } else if (livingEvents.captionHint && this.captionTimer <= 0.15) {
       this.captionTimer = 2.6;
@@ -815,6 +924,7 @@ export class MinoGameEngine {
           this.stats.checkpointId = cp.id;
           this.sound.playCheckpoint();
           this.spawnBurst(cp.x + 14, cp.y - 56, 10, PALETTE.ink, 120);
+          this.spawnCallout(cp.x + 14, cp.y - 76, "FENER YAKILDI", "heal");
           this.coopTransport?.sendPacket?.({
             type: "checkpoint",
             checkpointId: cp.id,
@@ -829,6 +939,12 @@ export class MinoGameEngine {
           beat.triggered = true;
           this.captionTimer = beat.durationSec;
           this.callbacks.onCaption(beat.text);
+          this.callbacks.onLoreDiscovered?.({
+            id: `beat:${this.chapter.id}:${beat.id}`,
+            chapterId: this.chapter.id,
+            title: `${this.chapter.code} · ${this.chapter.title}`,
+            text: beat.text,
+          });
         }
       }
 
@@ -862,7 +978,7 @@ export class MinoGameEngine {
       }
     }
 
-    // Update particles
+    // Update particles & floating world callouts
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
@@ -874,6 +990,7 @@ export class MinoGameEngine {
       pt.y += pt.vy * dt;
       pt.vy += 420 * dt;
     }
+    this.updateCallouts(dt);
 
     // Smooth horizontal + vertical camera follow (frames rooftops, interiors & Istanbul streets cleanly)
     const vw = this.renderer.getViewportSize().width;
@@ -1131,6 +1248,52 @@ export class MinoGameEngine {
     this.shakeMagnitude = Math.max(this.shakeMagnitude, magnitude);
   }
 
+  private triggerHitStop(duration: number): void {
+    this.hitStopTimer = Math.max(this.hitStopTimer, Math.min(0.06, duration));
+  }
+
+  private bumpCombo(): number {
+    this.comboCount = Math.min(20, this.comboCount + 1);
+    this.comboTimer = 3.2;
+    if (this.comboCount >= 7) return 4;
+    if (this.comboCount >= 4) return 3;
+    if (this.comboCount >= 2) return 2;
+    return 1;
+  }
+
+  private spawnCallout(
+    x: number,
+    y: number,
+    text: string,
+    emphasis: FloatingCallout["emphasis"] = "normal",
+  ): void {
+    if (this.callouts.length >= 14) {
+      this.callouts.shift();
+    }
+    this.callouts.push({
+      x,
+      y,
+      vy: emphasis === "normal" ? -42 : -52,
+      text,
+      life: emphasis === "normal" ? 0.78 : 1.05,
+      maxLife: emphasis === "normal" ? 0.78 : 1.05,
+      emphasis,
+    });
+  }
+
+  private updateCallouts(dt: number): void {
+    for (let i = this.callouts.length - 1; i >= 0; i--) {
+      const c = this.callouts[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.callouts.splice(i, 1);
+        continue;
+      }
+      c.y += c.vy * dt;
+      c.vy *= Math.max(0.7, 1 - dt * 2.4);
+    }
+  }
+
   private spawnBurst(x: number, y: number, count: number, color: string, speed: number): void {
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.5;
@@ -1157,7 +1320,22 @@ export class MinoGameEngine {
       100,
       Math.round((p1.fatBurnHealProgress / PHYSICS.fatBurnHealThreshold) * 100),
     );
-    const key = `${weight}|${this.stats.treats}|${this.stats.score}|${chapterLabel}|${this.coopEnabled ? 1 : 0}|${p1.lives}|${p1.maxLives}|${healProgress}|${p1.coatStyle}`;
+    const chapterProgress =
+      this.mode === "story"
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Math.round(
+                ((p1.x - this.chapter.spawnX) /
+                  Math.max(1, this.chapter.goalX - this.chapter.spawnX)) *
+                  100,
+              ),
+            ),
+          )
+        : null;
+    const combo = this.comboCount >= 2 ? this.comboCount : 0;
+    const key = `${weight}|${this.stats.treats}|${this.stats.score}|${chapterLabel}|${this.coopEnabled ? 1 : 0}|${p1.lives}|${p1.maxLives}|${healProgress}|${p1.coatStyle}|${chapterProgress ?? -1}|${combo}`;
     if (!force && key === this.lastHudKey) return;
     this.lastHudKey = key;
     this.callbacks.onHudUpdate({
@@ -1170,6 +1348,8 @@ export class MinoGameEngine {
       maxLives: p1.maxLives,
       healProgress,
       coatStyle: p1.coatStyle,
+      chapterProgress,
+      combo,
     });
   }
 
@@ -1200,6 +1380,7 @@ export class MinoGameEngine {
       collectibles: this.collectibles,
       checkpoints: this.checkpoints,
       particles: this.particles,
+      callouts: this.callouts,
       goalX: this.mode === "story" ? this.chapter.goalX : undefined,
       goalY: this.mode === "story" ? this.chapter.goalY : undefined,
       windZones: this.windZones,

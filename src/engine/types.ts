@@ -229,6 +229,16 @@ export interface Particle {
   color: string;
 }
 
+export interface FloatingCallout {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  life: number;
+  maxLife: number;
+  emphasis?: "normal" | "accent" | "heal";
+}
+
 export interface CatEntity {
   id: "p1" | "p2";
   name: string;
@@ -267,6 +277,9 @@ export interface CatEntity {
   swipeCooldown: number;
   swipePower: number;
   pettedTimer: number;
+  // Agile wall-slide & wall-kick (light/normal weight cats)
+  wallSlideDir?: -1 | 0 | 1;
+  wallCoyoteTimer?: number;
 }
 
 export interface PlayerInputState {

@@ -7,6 +7,7 @@ import type {
   Checkpoint,
   Collectible,
   DogNpc,
+  FloatingCallout,
   HumanNpc,
   InteriorZone,
   NpcConversation,
@@ -42,6 +43,7 @@ export interface RenderWorldState {
   collectibles: Collectible[];
   checkpoints: Checkpoint[];
   particles: Particle[];
+  callouts?: readonly FloatingCallout[];
   goalX?: number;
   goalY?: number;
   windZones?: readonly RenderWindZone[];
@@ -268,6 +270,11 @@ export class GameRenderer {
       });
     }
 
+    // Crisp Bauhaus monochrome floating world callouts (+score, combo, +1 CAN, PATİ!)
+    if (world.callouts && world.callouts.length > 0) {
+      this.drawFloatingCallouts(world.callouts);
+    }
+
     ctx.restore();
 
     // 5. Realistic stratified mist, cached paper grain, biome foreground weather & subtle vignette
@@ -288,6 +295,47 @@ export class GameRenderer {
     if (world.cats.length > 1) {
       drawOffscreenCatIndicators(ctx, world.cats, worldOffsetX, worldOffsetY, vw, vh, world.time);
     }
+  }
+
+  private drawFloatingCallouts(callouts: readonly FloatingCallout[]): void {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const c of callouts) {
+      const progress = 1 - Math.max(0, Math.min(1, c.life / Math.max(0.01, c.maxLife)));
+      const alpha = progress < 0.72 ? 1 : Math.max(0, (1 - progress) / 0.28);
+      if (alpha <= 0.02) continue;
+      ctx.globalAlpha = alpha;
+
+      const isAccent = c.emphasis === "accent" || c.emphasis === "heal";
+      ctx.font = isAccent
+        ? '900 12px "Inter", system-ui, sans-serif'
+        : '800 11px "Inter", system-ui, sans-serif';
+
+      if (isAccent) {
+        const textW = ctx.measureText(c.text).width;
+        const padX = 7;
+        const boxW = textW + padX * 2;
+        const boxH = 19;
+        ctx.fillStyle = c.emphasis === "heal" ? PALETTE.ink : PALETTE.cream;
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        roundedRectPath(ctx, c.x - boxW * 0.5, c.y - boxH * 0.5, boxW, boxH, 9.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = c.emphasis === "heal" ? PALETTE.cream : PALETTE.ink;
+        ctx.fillText(c.text, c.x, c.y + 0.5);
+      } else {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = PALETTE.cream;
+        ctx.strokeText(c.text, c.x, c.y);
+        ctx.fillStyle = PALETTE.ink;
+        ctx.fillText(c.text, c.x, c.y);
+      }
+    }
+    ctx.restore();
   }
 
   private drawWindZone(wz: RenderWindZone, time: number): void {

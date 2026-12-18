@@ -754,16 +754,33 @@ export function getNextChapterId(id: string): string | null {
   return ALL_CHAPTER_IDS[idx + 1];
 }
 
+export interface EndlessSegmentResult {
+  platforms: Platform[];
+  collectibles: Collectible[];
+  obstacles: SwipableObstacle[];
+  catNpcs: CatNpc[];
+  dogs: DogNpc[];
+  nextX: number;
+}
+
+const ENDLESS_SIGNS = ["MINO", "GALATA", "ÇARŞI", "BOĞAZ", "FENER", "SOKAK"] as const;
+const ENDLESS_CAT_NAMES = ["Pamuk", "Tekir", "Zeytin", "Boncuk", "Duman", "Kömür"] as const;
+const ENDLESS_COATS: readonly CoatStyle[] = ["tabby", "van", "tuxedo", "calico-mono"];
+
 /**
- * Generates clean procedural rooftops for Endless Mode while preserving
- * fair gap reachability and sprinkling occasional bouncy awnings & bonus fragile decks.
+ * Generates clean procedural Istanbul rooftops for Endless Mode while preserving
+ * fair gap reachability and sprinkling bouncy awnings, bonus fragile decks,
+ * swipable crates, friendly rooftop cats, and patrolling guard dogs (with aerial escape!).
  */
 export function generateEndlessSegment(
   startX: number,
   seedIndex: number,
-): { platforms: Platform[]; collectibles: Collectible[]; nextX: number } {
+): EndlessSegmentResult {
   const platforms: Platform[] = [];
   const collectibles: Collectible[] = [];
+  const obstacles: SwipableObstacle[] = [];
+  const catNpcs: CatNpc[] = [];
+  const dogs: DogNpc[] = [];
   let cursor = startX;
   let prevY = 375;
 
@@ -821,7 +838,7 @@ export function generateEndlessSegment(
       kind: "roof",
       hasRailing: idx % 2 === 0,
       hasWaterTower: idx % 6 === 2,
-      signText: idx % 4 === 0 ? "MINO" : undefined,
+      signText: idx % 4 === 0 ? ENDLESS_SIGNS[idx % ENDLESS_SIGNS.length] : undefined,
       windowCols: Math.max(2, Math.floor((width - 36) / 36)),
       windowRows: 5,
     });
@@ -846,6 +863,65 @@ export function generateEndlessSegment(
         kind: "can",
         collected: false,
         bobOffset: idx * 1.25,
+      });
+    }
+
+    // Swipable rooftop crate/box (non-blocking or easily jumpable, drops bonus kibble!)
+    if (idx >= 3 && idx % 5 === 1 && width >= 260) {
+      const boxKind = idx % 2 === 0 ? "crate" : "box";
+      const boxW = 36;
+      const boxH = 34;
+      obstacles.push({
+        id: `end-obs-${idx}`,
+        x: cursor + Math.round(width * 0.52),
+        y: y - boxH,
+        width: boxW,
+        height: boxH,
+        kind: boxKind,
+        hp: boxKind === "crate" ? 2 : 1,
+        maxHp: boxKind === "crate" ? 2 : 1,
+        blocksPassage: true,
+        dropKibble: true,
+      });
+    }
+
+    // Friendly neighborhood rooftop cat who meows back when Mino passes or meows!
+    if (idx % 7 === 2 && width >= 250) {
+      catNpcs.push({
+        id: `end-cat-${idx}`,
+        name: ENDLESS_CAT_NAMES[idx % ENDLESS_CAT_NAMES.length],
+        coatStyle: ENDLESS_COATS[idx % ENDLESS_COATS.length],
+        x: cursor + Math.round(width * 0.3),
+        y,
+        facing: idx % 2 === 0 ? -1 : 1,
+        resting: idx % 3 === 0,
+      });
+    }
+
+    // Patrolling terrace dog on extra-wide roofs (with high escape bridge right above!)
+    if (idx >= 6 && idx % 8 === 5 && width >= 330) {
+      const minX = cursor + 65;
+      const maxX = cursor + width - 65;
+      dogs.push({
+        id: `end-dog-${idx}`,
+        name: "Bekçi",
+        x: Math.round((minX + maxX) * 0.5),
+        y,
+        homeX: Math.round((minX + maxX) * 0.5),
+        patrolMinX: minX,
+        patrolMaxX: maxX,
+        vx: 0,
+        facing: -1,
+        state: "patrol",
+      });
+      // Safe aerial bypass bridge above the dog so players can choose rooftop stealth or paw-swipe!
+      platforms.push({
+        id: `end-esc-${idx}`,
+        x: cursor + 55,
+        y: y - 78,
+        width: width - 110,
+        height: 16,
+        kind: "bridge",
       });
     }
 
@@ -880,5 +956,5 @@ export function generateEndlessSegment(
     cursor += width;
   }
 
-  return { platforms, collectibles, nextX: cursor };
+  return { platforms, collectibles, obstacles, catNpcs, dogs, nextX: cursor };
 }

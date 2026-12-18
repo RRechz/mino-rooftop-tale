@@ -704,5 +704,23 @@ describe("physics simulation sanity and reachability checks", () => {
       const upwardStep = roofs[i - 1].y - roofs[i].y;
       expect(upwardStep).toBeLessThanOrEqual(75);
     }
+
+    // Verify enriched Endless Mode spawns swipable obstacles, friendly rooftop cats, and terrace dogs
+    let totalObstacles = 0;
+    let totalCats = 0;
+    let totalDogs = 0;
+    let c2 = 340;
+    let s2 = 1;
+    for (let i = 0; i < 10; i++) {
+      const seg = generateEndlessSegment(c2, s2);
+      totalObstacles += seg.obstacles.length;
+      totalCats += seg.catNpcs.length;
+      totalDogs += seg.dogs.length;
+      c2 = seg.nextX;
+      s2 += 6;
+    }
+    expect(totalObstacles).toBeGreaterThan(0);
+    expect(totalCats).toBeGreaterThan(0);
+    expect(totalDogs).toBeGreaterThan(0);
   });
 });
