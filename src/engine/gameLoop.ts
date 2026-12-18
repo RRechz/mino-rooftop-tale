@@ -115,6 +115,7 @@ export class MinoGameEngine {
   private justAteTimers: Record<"p1" | "p2", number> = { p1: 0, p2: 0 };
   private purrCooldown = 0;
   private lastConvCaptionKey = "";
+  private lastHudKey = "";
   private gameOverTriggered = false;
 
   private cameraX = 0;
@@ -280,7 +281,8 @@ export class MinoGameEngine {
     this.paused = false;
     this.lastTimestamp = performance.now();
     this.accumulator = 0;
-    this.pushHud();
+    this.lastHudKey = "";
+    this.pushHud(true);
     if (this.rafId === null) {
       this.rafId = requestAnimationFrame(this.loop);
     }
@@ -475,7 +477,8 @@ export class MinoGameEngine {
           this.coopEnabled && !this.coopTransport ? this.input.sample("p2", true) : null;
         this.accumulator += rawDt;
         let firstStep = true;
-        while (this.accumulator >= FIXED_DT) {
+        let stepsRun = 0;
+        while (this.accumulator >= FIXED_DT && stepsRun < 2) {
           const p1In = firstStep
             ? p1Peek
             : {
@@ -501,6 +504,10 @@ export class MinoGameEngine {
           this.stepSimulation(p1In, p2In, FIXED_DT);
           this.accumulator -= FIXED_DT;
           firstStep = false;
+          stepsRun++;
+        }
+        if (this.accumulator > FIXED_DT) {
+          this.accumulator = 0;
         }
         // Sample remote partner once at exact frame render time for silky 60/120 FPS motion
         this.applyInterpolatedRemoteCat(Date.now(), 0);
@@ -869,7 +876,7 @@ export class MinoGameEngine {
     }
 
     // Smooth horizontal + vertical camera follow (frames rooftops, interiors & Istanbul streets cleanly)
-    const vw = window.innerWidth;
+    const vw = this.renderer.getViewportSize().width;
     const focusX =
       this.cats.length > 1
         ? (this.cats[0].x + this.cats[1].x) * 0.5
@@ -1086,7 +1093,7 @@ export class MinoGameEngine {
       this.stats.maxLives = p1.maxLives;
       this.stats.healProgress = Math.round(p1.fatBurnHealProgress);
     }
-    this.pushHud();
+    this.pushHud(true);
     if (this.callbacks.onGameOver) {
       this.callbacks.onGameOver(this.getStats());
     } else {
@@ -1141,18 +1148,27 @@ export class MinoGameEngine {
     }
   }
 
-  private pushHud(): void {
+  private pushHud(force = false): void {
     const p1 = this.cats[0];
     if (!p1) return;
+    const weight = Math.round(p1.weight);
+    const chapterLabel = this.mode === "story" ? this.chapter.code : "SONSUZ ÇATILAR";
+    const healProgress = Math.min(
+      100,
+      Math.round((p1.fatBurnHealProgress / PHYSICS.fatBurnHealThreshold) * 100),
+    );
+    const key = `${weight}|${this.stats.treats}|${this.stats.score}|${chapterLabel}|${this.coopEnabled ? 1 : 0}|${p1.lives}|${p1.maxLives}|${healProgress}|${p1.coatStyle}`;
+    if (!force && key === this.lastHudKey) return;
+    this.lastHudKey = key;
     this.callbacks.onHudUpdate({
-      weight: Math.round(p1.weight),
+      weight,
       treats: this.stats.treats,
       score: this.stats.score,
-      chapterLabel: this.mode === "story" ? this.chapter.code : "SONSUZ ÇATILAR",
+      chapterLabel,
       coopActive: this.coopEnabled,
       lives: p1.lives,
       maxLives: p1.maxLives,
-      healProgress: Math.min(100, Math.round((p1.fatBurnHealProgress / PHYSICS.fatBurnHealThreshold) * 100)),
+      healProgress,
       coatStyle: p1.coatStyle,
     });
   }

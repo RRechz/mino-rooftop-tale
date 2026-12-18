@@ -292,7 +292,7 @@ const engine = new MinoGameEngine(
   input,
   {
     onHudUpdate: (hud) => {
-      weightFill.style.width = `${hud.weight}%`;
+      weightFill.style.transform = `scaleX(${Math.max(0.02, hud.weight / 100)})`;
       weightPct.textContent = `${hud.weight}%`;
       const tier = getWeightTier(hud.weight);
       weightTierEl.textContent = getWeightTierLabel(tier);

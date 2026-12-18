@@ -676,9 +676,9 @@ describe("SoundEngine feline & world procedural cues", () => {
       await new Promise((r) => setTimeout(r, 15));
 
       expect(fetchedUrls.length).toBeGreaterThanOrEqual(17);
-      expect(fetchedUrls.some((u) => u.includes("meow-1.ogg"))).toBe(true);
-      expect(fetchedUrls.some((u) => u.includes("purr.ogg"))).toBe(true);
-      expect(fetchedUrls.some((u) => u.includes("dog-bark-1.ogg"))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes("meow-1.wav"))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes("purr.wav"))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes("dog-bark-1.wav"))).toBe(true);
 
       expect(() => {
         sound.playMeow(12, 0);

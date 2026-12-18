@@ -103,23 +103,48 @@ function roundedRectPath(
   ctx.closePath();
 }
 
+function detectMobilePerfMode(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarse =
+    typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  const smallEdge = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) <= 540;
+  const uaMobile =
+    typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  return coarse || smallEdge || uaMobile;
+}
+
 export class GameRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly backdrop = new BackdropRenderer();
   private readonly breakVisuals = new Map<string, BreakVisualState>();
+  private viewWidth = 1280;
+  private viewHeight = 720;
+  private mobilePerf = detectMobilePerfMode();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext("2d");
+    // alpha: false eliminates full-screen canvas alpha-compositing on Android WebView Skia GPU!
+    const ctx =
+      canvas.getContext("2d", { alpha: false, desynchronized: true }) ??
+      canvas.getContext("2d");
     if (!ctx) {
       throw new Error("Canvas 2D context could not be initialized.");
     }
     this.ctx = ctx;
   }
 
+  public getViewportSize(): { width: number; height: number } {
+    return { width: this.viewWidth, height: this.viewHeight };
+  }
+
   public resize(): { width: number; height: number } {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    this.mobilePerf = detectMobilePerfMode();
+    // Cap DPR to 1.25 on mobile (cuts GPU pixel fillrate by ~61% vs 2x while staying razor-sharp on phones!)
+    const maxDpr = this.mobilePerf ? 1.25 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const width = window.innerWidth || 1280;
+    const height = window.innerHeight || 720;
+    this.viewWidth = width;
+    this.viewHeight = height;
     this.canvas.width = Math.round(width * dpr);
     this.canvas.height = Math.round(height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -128,8 +153,8 @@ export class GameRenderer {
 
   public render(world: RenderWorldState): void {
     const ctx = this.ctx;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = this.viewWidth;
+    const vh = this.viewHeight;
 
     // 1-3. Chapter-aware 4-depth Bauhaus backdrop, Istanbul landmarks & stratified fog
     this.backdrop.drawBackdrop(ctx, {
@@ -142,6 +167,7 @@ export class GameRenderer {
       goalX: world.goalX,
       inInterior: world.inInterior,
       streetLevel: world.streetLevel,
+      mobilePerf: this.mobilePerf,
     });
 
     // 4. World-space camera transform
@@ -255,6 +281,7 @@ export class GameRenderer {
       goalX: world.goalX,
       inInterior: world.inInterior,
       streetLevel: world.streetLevel,
+      mobilePerf: this.mobilePerf,
     });
 
     // 6. Clean minimalist monochrome edge indicator for near/off-screen partner cat in 2P co-op
@@ -958,13 +985,17 @@ export class GameRenderer {
 
     if (item.kind === "kibble") {
       ctx.save();
-      // Subtle soft halo behind kibble cluster
-      const halo = ctx.createRadialGradient(x, y, 2, x, y, 16);
-      halo.addColorStop(0, paletteRgba("cream", 0.55));
-      halo.addColorStop(1, paletteRgba("cream", 0));
-      ctx.fillStyle = halo;
+      // Subtle soft halo behind kibble cluster (lightweight flat disc on mobilePerf)
+      if (this.mobilePerf) {
+        ctx.fillStyle = paletteRgba("cream", 0.34);
+      } else {
+        const halo = ctx.createRadialGradient(x, y, 2, x, y, 16);
+        halo.addColorStop(0, paletteRgba("cream", 0.55));
+        halo.addColorStop(1, paletteRgba("cream", 0));
+        ctx.fillStyle = halo;
+      }
       ctx.beginPath();
-      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.arc(x, y, 15, 0, Math.PI * 2);
       ctx.fill();
 
       // 3 sculpted crunchy kibble nuggets with ink outline & tiny cream highlight

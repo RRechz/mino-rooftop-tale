@@ -20,6 +20,8 @@ export interface BackdropRenderParams {
   inInterior?: boolean;
   /** Adjusts horizon sightlines slightly upward and enriches low street mist when at street level. */
   streetLevel?: boolean;
+  /** Lightweight low-overdraw profile for mobile GPUs / Android WebView (preserves art style at 60 FPS). */
+  mobilePerf?: boolean;
 }
 
 type RoofStyle = "gable" | "stepped" | "mansard" | "dome" | "conservatory" | "spire";
@@ -268,6 +270,13 @@ export function resolveChapterBiome(chapterId?: string): ChapterBiome {
 
 export class BackdropRenderer {
   private paperPattern: CanvasPattern | null | undefined = undefined;
+  private mobilePerf = false;
+  private skyGradCache: { key: string; grad: CanvasGradient } | null = null;
+  private vignetteGradCache: { key: string; grad: CanvasGradient } | null = null;
+  // Reusable typed arrays for zero-GC stratified fog ribbons
+  private ribbonTopXs = new Float32Array(64);
+  private ribbonTopYs = new Float32Array(64);
+  private ribbonBotYs = new Float32Array(64);
 
   public drawBackdrop(ctx: CanvasRenderingContext2D, params: BackdropRenderParams): void {
     const vw = safeFinite(params.vw, 0);
@@ -276,6 +285,7 @@ export class BackdropRenderer {
       return;
     }
 
+    this.mobilePerf = Boolean(params.mobilePerf);
     const cameraX = safeFinite(params.cameraX, 0);
     const rawCameraY = safeFinite(params.cameraY, 0);
     const streetLift = params.streetLevel ? vh * 0.045 : 0;
@@ -381,6 +391,7 @@ export class BackdropRenderer {
       return;
     }
 
+    this.mobilePerf = Boolean(params.mobilePerf);
     const cameraX = safeFinite(params.cameraX, 0);
     const time = safeFinite(params.time, 0);
     const biome = resolveChapterBiome(params.chapterId);
@@ -396,25 +407,27 @@ export class BackdropRenderer {
       if (!inInterior) {
         if (biome === "antenna-ridge") {
           this.drawRainStreaks(ctx, FG_RAIN_STREAKS, cameraX * 0.85, time, vw, vh, PALETTE.graphite, 1.0);
-          this.drawStratifiedFogRibbon(ctx, vw, vh, {
-            baseY: vh * 0.8,
-            thickness: vh * 0.13,
-            scrollX: cameraX * 0.78,
-            time,
-            driftSpeed: 38,
-            windShear: 0.34,
-            k1: 0.0046,
-            k2: 0.0112,
-            k3: 0.021,
-            s1: 0.9,
-            s2: 1.5,
-            s3: 0.7,
-            ampTop: 14,
-            ampBottom: 9,
-            phaseOffset: 4.1,
-            peakAlpha: 0.14,
-            colorToken: "mist",
-          });
+          if (!this.mobilePerf) {
+            this.drawStratifiedFogRibbon(ctx, vw, vh, {
+              baseY: vh * 0.8,
+              thickness: vh * 0.13,
+              scrollX: cameraX * 0.78,
+              time,
+              driftSpeed: 38,
+              windShear: 0.34,
+              k1: 0.0046,
+              k2: 0.0112,
+              k3: 0.021,
+              s1: 0.9,
+              s2: 1.5,
+              s3: 0.7,
+              ampTop: 14,
+              ampBottom: 9,
+              phaseOffset: 4.1,
+              peakAlpha: 0.14,
+              colorToken: "mist",
+            });
+          }
         } else if (biome === "warm-window") {
           this.drawDawnLightRays(ctx, time, vw, vh);
         } else if (biome === "rain-market") {
@@ -424,31 +437,41 @@ export class BackdropRenderer {
         }
       }
 
-      // 3. Cached subtle warm paper-grain texture
-      const pattern = this.getOrCreatePaperPattern(ctx);
-      if (pattern) {
-        ctx.save();
-        ctx.globalAlpha = biome === "antenna-ridge" ? 0.14 : 0.1;
-        ctx.fillStyle = pattern;
-        ctx.fillRect(0, 0, vw, vh);
-        ctx.restore();
-      }
+      // Skip heavy fullscreen texture-pattern + radial-gradient overdraw on mobile GPUs
+      if (!this.mobilePerf) {
+        // 3. Cached subtle warm paper-grain texture
+        const pattern = this.getOrCreatePaperPattern(ctx);
+        if (pattern) {
+          ctx.save();
+          ctx.globalAlpha = biome === "antenna-ridge" ? 0.14 : 0.1;
+          ctx.fillStyle = pattern;
+          ctx.fillRect(0, 0, vw, vh);
+          ctx.restore();
+        }
 
-      // 4. Subtle Bauhaus edge vignette
-      const cx = vw * 0.5;
-      const cy = vh * 0.5;
-      const innerR = Math.min(vw, vh) * 0.36;
-      const outerR = Math.hypot(cx, cy);
-      if (outerR > innerR && typeof ctx.createRadialGradient === "function") {
-        const baseVignette =
-          biome === "antenna-ridge" ? 0.16 : biome === "warm-window" ? 0.06 : 0.1;
-        const vignetteAlpha = inInterior ? baseVignette + 0.06 : baseVignette;
-        const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
-        grad.addColorStop(0, paletteRgba("graphite", 0));
-        grad.addColorStop(0.75, paletteRgba("graphite", vignetteAlpha * 0.35));
-        grad.addColorStop(1, paletteRgba("ink", vignetteAlpha));
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, vw, vh);
+        // 4. Subtle Bauhaus edge vignette (cached per biome/viewport)
+        const cx = vw * 0.5;
+        const cy = vh * 0.5;
+        const innerR = Math.min(vw, vh) * 0.36;
+        const outerR = Math.hypot(cx, cy);
+        if (outerR > innerR && typeof ctx.createRadialGradient === "function") {
+          const baseVignette =
+            biome === "antenna-ridge" ? 0.16 : biome === "warm-window" ? 0.06 : 0.1;
+          const vignetteAlpha = inInterior ? baseVignette + 0.06 : baseVignette;
+          const vKey = `${biome}:${Math.round(vw)}:${Math.round(vh)}:${inInterior ? 1 : 0}`;
+          let grad: CanvasGradient;
+          if (this.vignetteGradCache && this.vignetteGradCache.key === vKey) {
+            grad = this.vignetteGradCache.grad;
+          } else {
+            grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+            grad.addColorStop(0, paletteRgba("graphite", 0));
+            grad.addColorStop(0.75, paletteRgba("graphite", vignetteAlpha * 0.35));
+            grad.addColorStop(1, paletteRgba("ink", vignetteAlpha));
+            this.vignetteGradCache = { key: vKey, grad };
+          }
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, vw, vh);
+        }
       }
     } finally {
       ctx.restore();
@@ -518,13 +541,21 @@ export class BackdropRenderer {
     vh: number,
     cfg: StratifiedFogRibbonConfig,
   ): void {
-    const step = Math.max(24, Math.min(48, vw / 28));
+    const step = this.mobilePerf
+      ? Math.max(54, Math.min(96, vw / 10))
+      : Math.max(24, Math.min(48, vw / 28));
     const samples = Math.max(4, Math.ceil((vw + step * 2) / step) + 1);
     const startX = -step;
 
-    const topXs: number[] = new Array(samples);
-    const topYs: number[] = new Array(samples);
-    const botYs: number[] = cfg.anchorToBottom ? [] : new Array(samples);
+    if (this.ribbonTopXs.length < samples) {
+      const cap = Math.max(samples + 8, this.ribbonTopXs.length * 2);
+      this.ribbonTopXs = new Float32Array(cap);
+      this.ribbonTopYs = new Float32Array(cap);
+      this.ribbonBotYs = new Float32Array(cap);
+    }
+    const topXs = this.ribbonTopXs;
+    const topYs = this.ribbonTopYs;
+    const botYs = this.ribbonBotYs;
 
     let minY = Number.POSITIVE_INFINITY;
     let maxY = Number.NEGATIVE_INFINITY;
@@ -629,25 +660,32 @@ export class BackdropRenderer {
     vh: number,
     goalX?: number,
   ): void {
-    // Base sky gradient strictly from 6-color palette
+    // Base sky gradient strictly from 6-color palette (cached per biome/height)
     if (typeof ctx.createLinearGradient === "function") {
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, vh);
-      if (biome === "antenna-ridge") {
-        skyGrad.addColorStop(0, PALETTE.taupe);
-        skyGrad.addColorStop(0.42, PALETTE.mist);
-        skyGrad.addColorStop(1, PALETTE.cream);
-      } else if (biome === "rain-market") {
-        skyGrad.addColorStop(0, PALETTE.mist);
-        skyGrad.addColorStop(0.55, PALETTE.cream);
-        skyGrad.addColorStop(1, PALETTE.mist);
-      } else if (biome === "warm-window") {
-        skyGrad.addColorStop(0, PALETTE.mist);
-        skyGrad.addColorStop(0.35, PALETTE.cream);
-        skyGrad.addColorStop(1, PALETTE.cream);
+      const skyKey = `${biome}:${Math.round(vh)}`;
+      let skyGrad: CanvasGradient;
+      if (this.skyGradCache && this.skyGradCache.key === skyKey) {
+        skyGrad = this.skyGradCache.grad;
       } else {
-        skyGrad.addColorStop(0, PALETTE.cream);
-        skyGrad.addColorStop(0.68, PALETTE.cream);
-        skyGrad.addColorStop(1, PALETTE.mist);
+        skyGrad = ctx.createLinearGradient(0, 0, 0, vh);
+        if (biome === "antenna-ridge") {
+          skyGrad.addColorStop(0, PALETTE.taupe);
+          skyGrad.addColorStop(0.42, PALETTE.mist);
+          skyGrad.addColorStop(1, PALETTE.cream);
+        } else if (biome === "rain-market") {
+          skyGrad.addColorStop(0, PALETTE.mist);
+          skyGrad.addColorStop(0.55, PALETTE.cream);
+          skyGrad.addColorStop(1, PALETTE.mist);
+        } else if (biome === "warm-window") {
+          skyGrad.addColorStop(0, PALETTE.mist);
+          skyGrad.addColorStop(0.35, PALETTE.cream);
+          skyGrad.addColorStop(1, PALETTE.cream);
+        } else {
+          skyGrad.addColorStop(0, PALETTE.cream);
+          skyGrad.addColorStop(0.68, PALETTE.cream);
+          skyGrad.addColorStop(1, PALETTE.mist);
+        }
+        this.skyGradCache = { key: skyKey, grad: skyGrad };
       }
       ctx.fillStyle = skyGrad;
     } else {
@@ -884,8 +922,9 @@ export class BackdropRenderer {
     minYFrac: number,
     maxYFrac: number,
   ): void {
-    for (let i = 0; i < count; i++) {
-      const frac = count > 1 ? i / (count - 1) : 0.5;
+    const effectiveCount = this.mobilePerf ? Math.min(count, 2) : count;
+    for (let i = 0; i < effectiveCount; i++) {
+      const frac = effectiveCount > 1 ? i / (effectiveCount - 1) : 0.5;
       const baseY = vh * (minYFrac + frac * (maxYFrac - minYFrac));
       this.drawStratifiedFogRibbon(ctx, vw, vh, {
         baseY,
@@ -2581,25 +2620,27 @@ export class BackdropRenderer {
       colorToken: biome === "antenna-ridge" ? "mist" : "cream",
     });
 
-    this.drawStratifiedFogRibbon(ctx, vw, vh, {
-      baseY: vh * 0.78,
-      thickness: Math.max(52, vh * 0.12),
-      scrollX: cameraX * 0.44,
-      time,
-      driftSpeed: biome === "antenna-ridge" ? 32 : 14.5,
-      windShear: -0.24,
-      k1: 0.0034,
-      k2: 0.0082,
-      k3: 0.0172,
-      s1: 0.32,
-      s2: 0.58,
-      s3: 0.36,
-      ampTop: 11,
-      ampBottom: 8,
-      phaseOffset: 5.1,
-      peakAlpha: Math.min(0.46, baseAlpha * 0.85 * streetBoost),
-      colorToken: "mist",
-    });
+    if (!this.mobilePerf) {
+      this.drawStratifiedFogRibbon(ctx, vw, vh, {
+        baseY: vh * 0.78,
+        thickness: Math.max(52, vh * 0.12),
+        scrollX: cameraX * 0.44,
+        time,
+        driftSpeed: biome === "antenna-ridge" ? 32 : 14.5,
+        windShear: -0.24,
+        k1: 0.0034,
+        k2: 0.0082,
+        k3: 0.0172,
+        s1: 0.32,
+        s2: 0.58,
+        s3: 0.36,
+        ampTop: 11,
+        ampBottom: 8,
+        phaseOffset: 5.1,
+        peakAlpha: Math.min(0.46, baseAlpha * 0.85 * streetBoost),
+        colorToken: "mist",
+      });
+    }
 
     // 2. Rain-market: rising bakery / hamam steam ribbons drifting upward from alleys (zero circles!)
     if (biome === "rain-market") {
@@ -2644,26 +2685,43 @@ export class BackdropRenderer {
   ): void {
     const isGreenhouse = biome === "glass-greenhouse";
     const spanX = vw + 80;
+    const stride = this.mobilePerf ? 2 : 1;
 
-    for (const mote of FLOATING_MOTES) {
+    // Batch bright and taupe motes into just 2 GPU fill() calls instead of 34!
+    ctx.fillStyle = paletteRgba("cream", isGreenhouse ? 0.72 : 0.52);
+    ctx.beginPath();
+    for (let i = 0; i < FLOATING_MOTES.length; i += stride) {
+      const mote = FLOATING_MOTES[i];
+      if (!mote.bright && !isGreenhouse) continue;
       const mx =
         wrapMod(mote.xFrac * spanX + time * mote.speedX - cameraX * mote.parallax, spanX) - 40;
-      const my =
-        wrapMod(
-          mote.yFrac * vh +
-            (isGreenhouse ? time * mote.speedY : 0) +
-            Math.sin(time * mote.bobFreq + mote.phase) * mote.bobAmp,
+      const my = wrapMod(
+        mote.yFrac * vh +
+          (isGreenhouse ? time * mote.speedY : 0) +
+          Math.sin(time * mote.bobFreq + mote.phase) * mote.bobAmp,
+        vh,
+      );
+      const radius = isGreenhouse ? mote.radius * 1.3 : mote.radius;
+      ctx.moveTo(mx + radius, my);
+      ctx.arc(mx, my, radius, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    if (!isGreenhouse) {
+      ctx.fillStyle = paletteRgba("taupe", 0.42);
+      ctx.beginPath();
+      for (let i = 0; i < FLOATING_MOTES.length; i += stride) {
+        const mote = FLOATING_MOTES[i];
+        if (mote.bright) continue;
+        const mx =
+          wrapMod(mote.xFrac * spanX + time * mote.speedX - cameraX * mote.parallax, spanX) - 40;
+        const my = wrapMod(
+          mote.yFrac * vh + Math.sin(time * mote.bobFreq + mote.phase) * mote.bobAmp,
           vh,
         );
-      const radius = isGreenhouse ? mote.radius * 1.3 : mote.radius;
-
-      if (mote.bright || isGreenhouse) {
-        ctx.fillStyle = paletteRgba("cream", isGreenhouse ? 0.72 : 0.52);
-      } else {
-        ctx.fillStyle = paletteRgba("taupe", 0.42);
+        ctx.moveTo(mx + mote.radius, my);
+        ctx.arc(mx, my, mote.radius, 0, Math.PI * 2);
       }
-      ctx.beginPath();
-      ctx.arc(mx, my, radius, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -2721,26 +2779,28 @@ export class BackdropRenderer {
       anchorToBottom: true,
     });
 
-    // 3. Upper counter-shearing wispy crest ribbon skimming the rooftop abyss (zero ellipses!)
-    this.drawStratifiedFogRibbon(ctx, vw, vh, {
-      baseY: vh * 0.86,
-      thickness: Math.max(36, vh * 0.095),
-      scrollX: cameraX * 0.74,
-      time,
-      driftSpeed: biome === "antenna-ridge" ? 38 : 19,
-      windShear: -0.32,
-      k1: 0.0052,
-      k2: 0.0124,
-      k3: 0.023,
-      s1: 0.55,
-      s2: 0.88,
-      s3: 0.62,
-      ampTop: 11,
-      ampBottom: 7,
-      phaseOffset: 4.6,
-      peakAlpha: Math.min(0.65, sheetAlpha * 0.68),
-      colorToken: "mist",
-    });
+    // 3. Upper counter-shearing wispy crest ribbon skimming the rooftop abyss (desktop detail)
+    if (!this.mobilePerf) {
+      this.drawStratifiedFogRibbon(ctx, vw, vh, {
+        baseY: vh * 0.86,
+        thickness: Math.max(36, vh * 0.095),
+        scrollX: cameraX * 0.74,
+        time,
+        driftSpeed: biome === "antenna-ridge" ? 38 : 19,
+        windShear: -0.32,
+        k1: 0.0052,
+        k2: 0.0124,
+        k3: 0.023,
+        s1: 0.55,
+        s2: 0.88,
+        s3: 0.62,
+        ampTop: 11,
+        ampBottom: 7,
+        phaseOffset: 4.6,
+        peakAlpha: Math.min(0.65, sheetAlpha * 0.68),
+        colorToken: "mist",
+      });
+    }
   }
 
   private drawRainStreaks(
@@ -2759,17 +2819,20 @@ export class BackdropRenderer {
 
     ctx.strokeStyle = colorToken;
     ctx.lineCap = "round";
+    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = Math.max(0, Math.min(1, 0.28 * alphaScale));
 
-    for (const s of streaks) {
+    // Batch all rain streaks into a single GPU stroke() draw call instead of 42 separate strokes!
+    const step = this.mobilePerf ? 2 : 1;
+    ctx.beginPath();
+    for (let i = 0; i < streaks.length; i += step) {
+      const s = streaks[i];
       const sx = wrapMod(s.xFrac * spanX - scrollX + time * s.speed * slantX, spanX) - 110;
       const sy = wrapMod(s.yFrac * spanY + time * s.speed, spanY) - 60;
-      ctx.globalAlpha = Math.max(0, Math.min(1, s.alpha * alphaScale));
-      ctx.lineWidth = s.width;
-      ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + s.length * slantX, sy + s.length);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.globalAlpha = 1;
   }
 

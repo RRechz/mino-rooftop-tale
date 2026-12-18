@@ -55,6 +55,7 @@ body,
   padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 10px
     max(18px, env(safe-area-inset-left));
   pointer-events: none;
+  contain: layout style;
 }
 
 .hud-left,
@@ -89,10 +90,13 @@ body,
 
 .weight-fill {
   height: 100%;
-  width: 24%;
+  width: 100%;
   border-radius: 999px;
   background: var(--ink);
-  transition: width 120ms ease-out;
+  transform-origin: left center;
+  transform: scaleX(0.24);
+  transition: transform 100ms ease-out;
+  will-change: transform;
 }
 
 .weight-meta {
@@ -308,9 +312,10 @@ body,
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+  contain: layout style;
 }
 
-/* Left Thumb Slide-Capable Directional Pad */
+/* Left Thumb Slide-Capable Directional Pad (no backdrop-filter to avoid 60Hz Android GPU readback stalls) */
 .touch-dpad {
   display: grid;
   grid-template-columns: 1fr 2px 1fr;
@@ -319,12 +324,12 @@ body,
   height: 86px;
   border-radius: 44px;
   border: 2.5px solid var(--ink);
-  background: rgba(246, 244, 238, 0.86);
-  box-shadow: 0 8px 22px rgba(17, 17, 17, 0.16);
-  backdrop-filter: blur(8px);
+  background: rgba(246, 244, 238, 0.91);
+  box-shadow: 0 4px 10px rgba(17, 17, 17, 0.14);
   overflow: hidden;
   pointer-events: auto;
   touch-action: none;
+  contain: layout style;
 }
 
 .touch-dpad-divider {
@@ -378,19 +383,19 @@ body,
   padding: 0;
   border-radius: 999px;
   border: 2.5px solid var(--ink);
-  background: rgba(246, 244, 238, 0.88);
+  background: rgba(246, 244, 238, 0.92);
   color: var(--ink);
   font-family: inherit;
   font-size: 13px;
   font-weight: 900;
   letter-spacing: 0.05em;
-  box-shadow: 0 7px 18px rgba(17, 17, 17, 0.16);
-  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 10px rgba(17, 17, 17, 0.14);
   cursor: pointer;
   pointer-events: auto;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 75ms ease, background 75ms ease, color 75ms ease, box-shadow 75ms ease;
+  contain: layout style;
+  transition: transform 75ms ease, background 75ms ease, color 75ms ease;
 }
 
 .touch-btn span {
@@ -996,6 +1001,10 @@ body,
 
 /* Compact phone landscape tuning: keep controls big & ergonomic while leaving full playfield visibility */
 @media (max-height: 450px), (pointer: coarse) {
+  .overlay {
+    background: rgba(246, 244, 238, 0.95);
+    backdrop-filter: none;
+  }
   .story-caption {
     bottom: auto;
     top: max(60px, calc(env(safe-area-inset-top) + 52px));

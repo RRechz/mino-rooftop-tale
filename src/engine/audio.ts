@@ -24,13 +24,13 @@ export type SampleKey =
   | "hit";
 
 export const AUDIO_SAMPLE_MANIFEST: Readonly<Record<SampleKey, string>> = {
-  meow1: "./audio/meow-1.ogg",
-  meow2: "./audio/meow-2.ogg",
+  meow1: "./audio/meow-1.wav",
+  meow2: "./audio/meow-2.wav",
   meow3: "./audio/meow-3.wav",
-  purr: "./audio/purr.ogg",
+  purr: "./audio/purr.wav",
   hiss: "./audio/hiss.wav",
-  dogBark1: "./audio/dog-bark-1.ogg",
-  dogBark2: "./audio/dog-bark-2.ogg",
+  dogBark1: "./audio/dog-bark-1.wav",
+  dogBark2: "./audio/dog-bark-2.wav",
   step: "./audio/step.mp3",
   jump: "./audio/jump.mp3",
   land: "./audio/land.mp3",
@@ -489,7 +489,8 @@ export class SoundEngine {
   }
 
   /**
-   * Real recorded domestic & Siamese cat meows, pitch-scaled naturally by cat weight.
+   * Studio-mastered, game-SFX-focused cat meows (3 distinct stylized variants),
+   * pitch-scaled naturally by cat weight.
    */
   public playMeow(weight = 25, variant = 0): void {
     const ctx = this.ensureContext();
@@ -503,31 +504,31 @@ export class SoundEngine {
     const sampleKey = MEOW_KEYS[v];
 
     // Light agile cat = slightly higher bright meow; heavy chonk cat = deeper cozy meow
-    const rate = 1.11 - w * 0.24;
+    const rate = 1.07 - w * 0.2;
     this.playSample(sampleKey, {
-      volume: sampleKey === "meow3" ? 0.64 : 0.74,
+      volume: 0.72,
       rate,
-      jitter: 0.04,
+      jitter: 0.035,
       pan: (Math.random() - 0.5) * 0.16,
-      maxDuration: 1.15,
-      fadeIn: 0.01,
-      fadeOut: 0.08,
+      maxDuration: 0.65,
+      fadeIn: 0.006,
+      fadeOut: 0.04,
     });
   }
 
   /**
-   * Real recorded cat purring loop excerpt with soft warm fade-in and fade-out.
+   * Clean studio-mastered cozy cat purr game SFX with warm fade-in and fade-out.
    */
   public playPurr(): void {
     this.playSample("purr", {
-      volume: 0.72,
+      volume: 0.74,
       rate: 1.0,
       jitter: 0.03,
-      offset: 0.15 + Math.random() * 0.45,
-      maxDuration: 1.4,
-      fadeIn: 0.16,
-      fadeOut: 0.34,
-      lowpassHz: 3200,
+      offset: 0,
+      maxDuration: 1.35,
+      fadeIn: 0.04,
+      fadeOut: 0.14,
+      lowpassHz: 2600,
     });
   }
 
@@ -576,27 +577,27 @@ export class SoundEngine {
     this.barkCycle++;
 
     this.playSample(key, {
-      volume: key === "dogBark1" ? 0.7 : 0.64,
-      rate: 0.98,
-      jitter: 0.07,
+      volume: key === "dogBark1" ? 0.7 : 0.66,
+      rate: 1.0,
+      jitter: 0.06,
       pan: (Math.random() - 0.5) * 0.24,
       maxDuration: 0.78,
-      fadeIn: 0.008,
-      fadeOut: 0.08,
+      fadeIn: 0.005,
+      fadeOut: 0.04,
     });
   }
 
   /**
-   * Real cat hiss + soft impact thud when taking damage / losing a life.
+   * Crisp stylized game cat hiss + soft impact thud when taking damage / losing a life.
    */
   public playHurt(): void {
     this.playSample("hiss", {
-      volume: 0.62,
-      rate: 1.04,
+      volume: 0.66,
+      rate: 1.02,
       jitter: 0.04,
-      maxDuration: 0.62,
-      fadeIn: 0.01,
-      fadeOut: 0.12,
+      maxDuration: 0.42,
+      fadeIn: 0.005,
+      fadeOut: 0.05,
     });
     this.playSample("hit", {
       volume: 0.44,
