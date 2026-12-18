@@ -1,7 +1,25 @@
 import { BackdropRenderer } from "./backdropRenderer";
 import { drawHeroCat, drawOffscreenCatIndicators } from "./catRenderer";
 import { PALETTE, paletteRgba } from "./palette";
-import type { CatEntity, Checkpoint, Collectible, Particle, Platform } from "./types";
+import type {
+  CatEntity,
+  CatNpc,
+  Checkpoint,
+  Collectible,
+  DogNpc,
+  HumanNpc,
+  InteriorZone,
+  NpcConversation,
+  Particle,
+  Platform,
+  SwipableObstacle,
+} from "./types";
+import {
+  drawInteriorZones,
+  drawLivingEntities,
+  drawObstacles,
+  drawStreetAndInteriorPlatform,
+} from "./worldRenderer";
 
 export interface RenderWindZone {
   id: string;
@@ -29,6 +47,14 @@ export interface RenderWorldState {
   windZones?: readonly RenderWindZone[];
   chapterId?: string;
   justAteTimers?: Readonly<Record<string, number>>;
+  interiors?: readonly InteriorZone[];
+  obstacles?: readonly SwipableObstacle[];
+  humans?: readonly HumanNpc[];
+  conversations?: readonly NpcConversation[];
+  catNpcs?: readonly CatNpc[];
+  dogs?: readonly DogNpc[];
+  inInterior?: boolean;
+  streetLevel?: boolean;
 }
 
 interface BreakVisualState {
@@ -105,7 +131,7 @@ export class GameRenderer {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 
-    // 1-3. Chapter-aware 4-depth Bauhaus backdrop, biome landmarks & sky atmosphere
+    // 1-3. Chapter-aware 4-depth Bauhaus backdrop, Istanbul landmarks & stratified fog
     this.backdrop.drawBackdrop(ctx, {
       chapterId: world.chapterId,
       cameraX: world.cameraX,
@@ -114,6 +140,8 @@ export class GameRenderer {
       vw,
       vh,
       goalX: world.goalX,
+      inInterior: world.inInterior,
+      streetLevel: world.streetLevel,
     });
 
     // 4. World-space camera transform
@@ -122,6 +150,11 @@ export class GameRenderer {
     const worldOffsetX = Math.round(-world.cameraX + world.shakeX);
     const worldOffsetY = Math.round(-world.cameraY + baseOffsetY + world.shakeY);
     ctx.translate(worldOffsetX, worldOffsetY);
+
+    // Building interior cutaway zones (rendered behind platforms & characters)
+    if (world.interiors && world.interiors.length > 0) {
+      drawInteriorZones(ctx, world.interiors, world.cameraX, vw, world.time);
+    }
 
     // Optional wind zones (graceful monochrome gust ribbons if provided)
     if (world.windZones && world.windZones.length > 0) {
@@ -165,6 +198,29 @@ export class GameRenderer {
       this.drawCollectible(item, world.time);
     }
 
+    // Paw-swipeable obstacles (crates, boxes, shutters, grates)
+    if (world.obstacles && world.obstacles.length > 0) {
+      drawObstacles(ctx, world.obstacles, world.cameraX, vw, world.time);
+    }
+
+    // Living city inhabitants (humans + moods/speech, neighborhood cats, street dogs)
+    if (
+      (world.humans && world.humans.length > 0) ||
+      (world.dogs && world.dogs.length > 0) ||
+      (world.catNpcs && world.catNpcs.length > 0) ||
+      (world.conversations && world.conversations.length > 0)
+    ) {
+      drawLivingEntities(ctx, {
+        humans: world.humans,
+        dogs: world.dogs,
+        catNpcs: world.catNpcs,
+        conversations: world.conversations,
+        cameraX: world.cameraX,
+        vw,
+        time: world.time,
+      });
+    }
+
     // Particles
     for (const pt of world.particles) {
       const alpha = Math.max(0, Math.min(1, pt.life / Math.max(0.001, pt.maxLife)));
@@ -188,7 +244,7 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // 5. Rising abyss mist, cached paper grain, biome foreground weather & subtle vignette
+    // 5. Realistic stratified mist, cached paper grain, biome foreground weather & subtle vignette
     this.backdrop.drawForegroundAtmosphere(ctx, {
       chapterId: world.chapterId,
       cameraX: world.cameraX,
@@ -197,6 +253,8 @@ export class GameRenderer {
       vw,
       vh,
       goalX: world.goalX,
+      inInterior: world.inInterior,
+      streetLevel: world.streetLevel,
     });
 
     // 6. Clean minimalist monochrome edge indicator for near/off-screen partner cat in 2P co-op
@@ -400,6 +458,11 @@ export class GameRenderer {
 
     if (kind === "lift") {
       this.drawCounterweightLift(p);
+      return;
+    }
+
+    if (kind === "street" || kind === "interior_floor") {
+      drawStreetAndInteriorPlatform(ctx, p, time);
       return;
     }
 

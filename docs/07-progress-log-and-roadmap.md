@@ -32,6 +32,18 @@
   - `index.html`, `src/style.css`, `src/main.ts`: SVG favicon + PWA Service Worker kaydı, HUD ambiyans ses düğmesi, dokunmatik `DÜŞ ↓` (SLAM) düğmesi, dinamik **Bölüm Seçimi** hapları, **Tüy Gardırobu** (4 monokrom tüy + kilit açma), `MenuFocusController` ile tam Gamepad menü gezintisi (`.gamepad-focus`), 3 modlu **Online WebRTC / Aynı Wi-Fi LAN / Yerel Test** paneli (Tauri LAN IPv4 önerisi + `Davet Paylaş`), **JSON İçe Aktar** + `BULUT BEKLİYOR` rozeti, Android `mino:back` / `mino:invite` olayları ve Windows Tauri `F11` tam ekran kısayolu.
   - `package.json`: `lan-relay`, `android:sync` ve `tauri:check` betikleri eklendi.
 
+### 19 Aralık 2026 — Dalga 3: Canlı İstanbul, Gelişmiş Kedi Modeli, 9 Can & Genişletilmiş Hikâye (Tamamlandı & Birleştirildi)
+- **Kedi Modeli, Gerçek Patiler, AFK & Prosedürel Ses (`cat-audio`):**
+  - `src/engine/catRenderer.ts`: Bütünleşik Muchineko-tarzı yumuşak armut silüeti, koşarken hıza göre geriye yatan kulaklar, eklemli gerçek kedi patileri (parmak yarığı ve pati yastıkları), zengin AFK döngüsü (`sit`, `groom`, `stretch`, `sleep` + `z Z z`, `tailchase`, platform sınırına kilitli `pace`), 2P Co-op burun/tımar etkileşimi (`coop_boop`, `coop_groom`), ırk gücüne göre ölçeklenen pençe yayı görseli, miyavlama ses dalgası + konuşma balonu ve `+1 CAN` iyileşme halkası.
+  - `src/engine/audio.ts`: Çift formant filtreli prosedürel `playMeow(weight, variant)`, `playPurr()`, ırk-ölçekli `playSwipe(power)`, `playDogBark()`, `playHurt()`, `playHealLife()` ve `playComfort()`.
+- **İstanbul Manzaraları & Doğal Katmanlı Sis (`istanbul-fog`):**
+  - `src/engine/backdropRenderer.ts`: Tüm dairesel/eliptik sis parçaları kaldırıldı; yerine çok frekanslı sinüs konturlu, yumuşak dikey geçişli doğal kıyı sisi şeritleri (`drawStratifiedFogRibbon`) ve kıvrımlı baca dumanları getirildi. Parallax ufukta **Galata Kulesi**, **Tarihi Yarımada camileri**, **Boğaziçi Köprüsü**, **Kız Kulesi**, **Şehir Hatları vapuru** ve süzülen **martılar** yer alıyor.
+- **9 Can, Zayıflayarak İyileşme, Pençe Gücü & Canlı Şehir AI (`living-world`):**
+  - `src/engine/physics.ts`, `input.ts`, `worldSim.ts`, `worldRenderer.ts`: 9 can + şişmanken (`>= %50`) kilo yaktıkça can yenileme (`fatBurnHealProgress`), `Tekir (3.0)` vs `Alacalı (2.0)` vs `Smokin (1.4)` vs `Van (1.0)` pati/pençe gücü, kırılabilir engeller, bina içi kesit odaları, Arnavut kaldırımlı sokaklar, sinirli/dertli sigara içen/mutlu kovalayan/meraklı insan NPC'leri, durup dinlenebilen çok satırlı kalabalık diyalogları, mahalle kedileri ve çatılara kaçılabilen sokak köpekleri.
+- **Genişletilmiş 5 Bölüm (`epic-chapters`):**
+  - `src/story/chapters.ts`, `chapter2.ts`..`chapter5.ts`: Her bölüm `6560–8020px` uzunluğa ve 3–4 kontrol noktasına çıkarıldı; çatılar, bina içi odalar (fırın, çay ocağı, sera atriyumu, radyo/saatçi atölyeleri) ve köpek kovalamacalı sokaklar + opsiyonel çatı kaçış rotaları eklendi.
+- **Doğrulama:** `tsc --noEmit` (0 hata), Vitest **91/91** test geçti (9 dosya), Web `vite build`, Android `android:sync` + APK, Windows Tauri `cargo check` ve canlı tarayıcı görsel QA (0 konsol hatası) geçti.
+
 ---
 
 ## Sıradaki Yayın & Canlı Doğrulama Adımları

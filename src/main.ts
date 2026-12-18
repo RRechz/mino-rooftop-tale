@@ -2,7 +2,7 @@ import "./style.css";
 import { MinoGameEngine } from "./engine/gameLoop";
 import { InputManager } from "./engine/input";
 import { MenuFocusController } from "./engine/menuNav";
-import { getWeightTier, getWeightTierLabel } from "./engine/physics";
+import { getCoatSwipeLabel, getWeightTier, getWeightTierLabel } from "./engine/physics";
 import type { CoatStyle } from "./engine/types";
 import { FirebaseRoomTransport } from "./net/firebaseRoom";
 import { LanWebSocketTransport } from "./net/lanTransport";
@@ -33,10 +33,10 @@ interface CoatOption {
 }
 
 const COAT_CATALOG: readonly CoatOption[] = [
-  { id: "tuxedo", label: "Smokin / Mino", unlockHint: "Başlangıç tüyü" },
+  { id: "tuxedo", label: "Smokin / Mino", unlockHint: "Başlangıç tüyü · Orta pati" },
+  { id: "tabby", label: "Tekir", unlockHint: "Başlangıç tüyü · Güçlü pençe" },
+  { id: "van", label: "Van (Cins)", unlockHint: "Başlangıç tüyü · Zarif pati" },
   { id: "calico-mono", label: "Alacalı / Sora", unlockHint: "Bölüm 01 tamamlanınca açılır" },
-  { id: "tabby", label: "Tekir", unlockHint: "Bölüm 02 veya Sonsuz 350+ skorla açılır" },
-  { id: "van", label: "Van", unlockHint: "Bölüm 03 veya Sonsuz 700+ skorla açılır" },
 ];
 
 const VALID_COAT_IDS = new Set<CoatStyle>(["tuxedo", "calico-mono", "tabby", "van"]);
@@ -112,26 +112,17 @@ function resolveUnlockedCoats(
   endlessBestScore: number,
   existingUnlocked: readonly string[],
 ): CoatStyle[] {
-  const unlocked = new Set<CoatStyle>(["tuxedo"]);
+  // Tuxedo, Tabby (strong Tekir claw) and Van (delicate pedigree paw) are selectable right away
+  const unlocked = new Set<CoatStyle>(["tuxedo", "tabby", "van"]);
   for (const coat of existingUnlocked) {
     if (isValidCoat(coat)) unlocked.add(coat);
   }
-  if (completedChapters.includes("ch1-silent-rooftops") || completedChapters.length >= 1) {
+  if (
+    completedChapters.includes("ch1-silent-rooftops") ||
+    completedChapters.length >= 1 ||
+    endlessBestScore >= 250
+  ) {
     unlocked.add("calico-mono");
-  }
-  if (
-    completedChapters.includes("ch2-rain-market") ||
-    completedChapters.length >= 2 ||
-    endlessBestScore >= 350
-  ) {
-    unlocked.add("tabby");
-  }
-  if (
-    completedChapters.includes("ch3-glass-greenhouse") ||
-    completedChapters.length >= 3 ||
-    endlessBestScore >= 700
-  ) {
-    unlocked.add("van");
   }
   for (const ch of STORY_ARC) {
     const reward = (ch as ChapterOverview & { chapterRewardCoat?: string }).chapterRewardCoat;
@@ -159,6 +150,9 @@ const hudEl = byId<HTMLElement>("hud");
 const weightFill = byId<HTMLElement>("weight-fill");
 const weightPct = byId<HTMLElement>("weight-pct");
 const weightTierEl = byId<HTMLElement>("weight-tier");
+const livesPipsEl = byId<HTMLElement>("lives-pips");
+const livesCountEl = byId<HTMLElement>("lives-count");
+const healHintEl = byId<HTMLElement>("heal-hint");
 const chapterBadge = byId<HTMLElement>("chapter-badge");
 const gamepadPill = byId<HTMLElement>("gamepad-pill");
 const coopPill = byId<HTMLElement>("coop-pill");
@@ -218,6 +212,8 @@ let activeTransport: MultiplayerTransport | null = null;
 let selectedTransportKind: TransportKind = "local-sim";
 let saveFlashTimer: number | null = null;
 let pendingNextChapterId: string | null = null;
+let pendingGameOverRetry = false;
+let lastRenderedLives = -1;
 let lastBackTransitionAt = 0;
 let tauriLanHintLoaded = false;
 
@@ -268,6 +264,24 @@ const engine = new MinoGameEngine(
       treatCountEl.textContent = `× ${hud.treats}`;
       scoreReadout.textContent = `${hud.score}`;
       coopPill.classList.toggle("hidden", !hud.coopActive);
+
+      // Update 9-lives pips only when count changes for zero DOM churn
+      if (hud.lives !== lastRenderedLives) {
+        lastRenderedLives = hud.lives;
+        livesPipsEl.innerHTML = "";
+        for (let i = 0; i < hud.maxLives; i++) {
+          const pip = document.createElement("span");
+          pip.className = i < hud.lives ? "life-pip" : "life-pip is-lost";
+          livesPipsEl.appendChild(pip);
+        }
+        livesCountEl.textContent = `${hud.lives}/${hud.maxLives}`;
+      }
+      if (hud.lives < hud.maxLives && hud.healProgress > 0) {
+        healHintEl.textContent = `+1 CAN %${hud.healProgress}`;
+        healHintEl.classList.remove("hidden");
+      } else {
+        healHintEl.classList.add("hidden");
+      }
     },
     onCaption: (text) => {
       if (!text) {
@@ -347,6 +361,14 @@ const engine = new MinoGameEngine(
         overlaySubtitle.textContent = `Suskun şehirde son fener yandı · Skor: ${stats.score} · Mama: ${stats.treats}${unlockText}`;
       }
 
+      overlayEl.classList.remove("hidden");
+      refreshAllMenuUi();
+    },
+    onGameOver: (stats) => {
+      pendingGameOverRetry = true;
+      pendingNextChapterId = null;
+      overlayTitle.textContent = "9 CAN BİTTİ";
+      overlaySubtitle.textContent = `Skor: ${stats.score} · İpucu: Şişmanken kilo yakarak can yenileyebilirsin!`;
       overlayEl.classList.remove("hidden");
       refreshAllMenuUi();
     },
@@ -487,7 +509,10 @@ function renderCoatPills(): void {
     if (isSelected) btn.classList.add("is-selected");
     btn.disabled = !isUnlocked;
     btn.setAttribute("aria-pressed", String(isSelected));
-    btn.title = isUnlocked ? `${coat.label} — Seçili tüy stilini uygula` : `Kilitli: ${coat.unlockHint}`;
+    const swipeNote = getCoatSwipeLabel(coat.id);
+    btn.title = isUnlocked
+      ? `${coat.label} (${swipeNote}) — Seçili tüy stilini uygula`
+      : `Kilitli: ${coat.unlockHint}`;
 
     const swatch = document.createElement("span");
     swatch.className = `coat-swatch swatch-${coat.id}`;
@@ -533,6 +558,14 @@ function refreshResumeUi(): void {
   saveSyncStatus.textContent = `${cloudText} · ${pgText} · Revizyon #${env.revision} (${env.lastPlatform})`;
   pendingSyncBadge.classList.toggle("hidden", !saveManager.hasPendingCloudSync());
 
+  if (pendingGameOverRetry) {
+    resumeBanner.classList.remove("hidden");
+    resumeLabel.textContent = "9 canın tükendi";
+    resumeDetail.textContent = "9 taze canla son kontrol noktasından tekrar dene.";
+    resumeBtn.textContent = "Tekrar Dene";
+    return;
+  }
+
   if (pendingNextChapterId) {
     const nextCh = getChapterOverview(pendingNextChapterId);
     resumeBanner.classList.remove("hidden");
@@ -570,6 +603,7 @@ function refreshAllMenuUi(): void {
 
 function showGameplay(): void {
   pendingNextChapterId = null;
+  pendingGameOverRetry = false;
   onlinePanel.classList.add("hidden");
   importSaveDrawer.classList.add("hidden");
   overlayEl.classList.add("hidden");
@@ -588,6 +622,27 @@ function pauseActiveGame(): void {
 }
 
 function resumeActiveGame(): void {
+  if (pendingGameOverRetry) {
+    pendingGameOverRetry = false;
+    const stats = engine.getStats();
+    engine.startNew(engine.getMode(), {
+      coop: engine.isCoopEnabled(),
+      chapterId: engine.getMode() === "story" ? stats.chapterId : undefined,
+      coatStyle: selectedCoat,
+      resumeFrom:
+        engine.getMode() === "story" && stats.checkpointId
+          ? {
+              checkpointId: stats.checkpointId,
+              weight: 26,
+              treats: stats.treats,
+              score: stats.score,
+            }
+          : undefined,
+    });
+    showGameplay();
+    return;
+  }
+
   if (pendingNextChapterId) {
     const nextId = pendingNextChapterId;
     pendingNextChapterId = null;
@@ -999,8 +1054,11 @@ muteBtn.addEventListener("click", () => {
   refreshResumeUi();
 });
 
-// Wire touch control buttons (including SLAM)
-function bindTouchButton(id: string, key: "left" | "right" | "jump" | "burn" | "slam"): void {
+// Wire touch control buttons (including MEOW, PAW SWIPE & SLAM)
+function bindTouchButton(
+  id: string,
+  key: "left" | "right" | "jump" | "burn" | "slam" | "meow" | "swipe",
+): void {
   const el = byId<HTMLButtonElement>(id);
   const down = (e: Event) => {
     e.preventDefault();
@@ -1018,6 +1076,8 @@ function bindTouchButton(id: string, key: "left" | "right" | "jump" | "burn" | "
 
 bindTouchButton("touch-left-btn", "left");
 bindTouchButton("touch-right-btn", "right");
+bindTouchButton("touch-meow-btn", "meow");
+bindTouchButton("touch-swipe-btn", "swipe");
 bindTouchButton("touch-slam-btn", "slam");
 bindTouchButton("touch-burn-btn", "burn");
 bindTouchButton("touch-jump-btn", "jump");

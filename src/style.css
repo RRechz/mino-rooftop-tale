@@ -113,6 +113,51 @@ body,
   color: var(--ink);
 }
 
+.lives-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.lives-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.life-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+  background: var(--ink);
+  transition: background 180ms ease, opacity 180ms ease, transform 180ms ease;
+}
+
+.life-pip.is-lost {
+  background: transparent;
+  border-color: var(--taupe);
+  opacity: 0.72;
+}
+
+.lives-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--graphite);
+  letter-spacing: 0.04em;
+}
+
+.heal-hint {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--cream);
+}
+
 .hud-center {
   display: flex;
   flex-direction: column;
@@ -264,19 +309,21 @@ body,
 .touch-left,
 .touch-right {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
   pointer-events: auto;
 }
 
 .touch-btn {
-  min-width: 54px;
-  height: 54px;
-  padding: 0 14px;
+  min-width: 50px;
+  height: 50px;
+  padding: 0 12px;
   border-radius: 999px;
   border: 2px solid var(--ink);
-  background: rgba(246, 244, 238, 0.82);
+  background: rgba(246, 244, 238, 0.84);
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.05em;
   cursor: pointer;

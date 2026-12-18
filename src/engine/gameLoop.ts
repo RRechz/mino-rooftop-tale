@@ -3,6 +3,8 @@ import { InputManager } from "./input";
 import { PALETTE } from "./palette";
 import {
   createCat,
+  damageCat,
+  getCoatSwipePower,
   getScoreMultiplier,
   PHYSICS,
   stepCatPhysics,
@@ -12,17 +14,24 @@ import {
 import { GameRenderer } from "./renderer";
 import type {
   CatEntity,
+  CatNpc,
   ChapterDefinition,
   Checkpoint,
   CoatStyle,
   Collectible,
+  DogNpc,
   GameMode,
+  HumanNpc,
+  InteriorZone,
+  NpcConversation,
   Particle,
   Platform,
   RuntimeStats,
   StoryBeat,
+  SwipableObstacle,
   WindZone,
 } from "./types";
+import { stepLivingWorld } from "./worldSim";
 import { STORY_ARC, createChapter1, generateEndlessSegment } from "../story/chapters";
 import { RemoteCatInterpolator, type CoopPacket } from "../net/protocol";
 import type { CoopCatSnapshot, MultiplayerTransport } from "../net/transport";
@@ -53,6 +62,10 @@ export interface GameHudUpdate {
   score: number;
   chapterLabel: string;
   coopActive: boolean;
+  lives: number;
+  maxLives: number;
+  healProgress: number;
+  coatStyle: CoatStyle;
 }
 
 export interface GameCallbacks {
@@ -61,6 +74,7 @@ export interface GameCallbacks {
   onPauseRequest: () => void;
   onCheckpointReached: (stats: RuntimeStats, cats: CatEntity[]) => void;
   onChapterCompleted: (stats: RuntimeStats) => void;
+  onGameOver?: (stats: RuntimeStats) => void;
 }
 
 const FIXED_DT = 1 / 120;
@@ -86,6 +100,12 @@ export class MinoGameEngine {
   private chapter: ChapterDefinition = createChapter1();
   private platforms: Platform[] = [];
   private windZones: WindZone[] = [];
+  private interiors: InteriorZone[] = [];
+  private obstacles: SwipableObstacle[] = [];
+  private humans: HumanNpc[] = [];
+  private conversations: NpcConversation[] = [];
+  private catNpcs: CatNpc[] = [];
+  private dogs: DogNpc[] = [];
   private collectibles: Collectible[] = [];
   private checkpoints: Checkpoint[] = [];
   private storyBeats: StoryBeat[] = [];
@@ -93,6 +113,9 @@ export class MinoGameEngine {
   private particles: Particle[] = [];
   private stepTimers: Record<"p1" | "p2", number> = { p1: 0.08, p2: 0.08 };
   private justAteTimers: Record<"p1" | "p2", number> = { p1: 0, p2: 0 };
+  private purrCooldown = 0;
+  private lastConvCaptionKey = "";
+  private gameOverTriggered = false;
 
   private cameraX = 0;
   private cameraY = 0;
@@ -111,6 +134,11 @@ export class MinoGameEngine {
     brokenSkylights: 0,
     chapterId: "ch1-silent-rooftops",
     checkpointId: null,
+    lives: PHYSICS.maxLives,
+    maxLives: PHYSICS.maxLives,
+    healProgress: 0,
+    comfortedHumans: 0,
+    brokenObstacles: 0,
   };
 
   constructor(
@@ -168,10 +196,13 @@ export class MinoGameEngine {
     const p1 = this.cats.find((c) => c.id === "p1");
     if (p1) {
       p1.coatStyle = coat;
+      p1.swipePower = getCoatSwipePower(coat);
     }
     const p2 = this.cats.find((c) => c.id === "p2");
     if (p2) {
-      p2.coatStyle = coat === "calico-mono" ? "tuxedo" : "calico-mono";
+      const p2Coat = this.getPartnerCoat(coat);
+      p2.coatStyle = p2Coat;
+      p2.swipePower = getCoatSwipePower(p2Coat);
     }
     if (!this.running || this.paused) {
       this.renderOnce();
@@ -302,8 +333,11 @@ export class MinoGameEngine {
     this.mode = mode;
     this.coopEnabled = coop;
     this.goalReached = false;
+    this.gameOverTriggered = false;
     this.particles = [];
     this.captionTimer = 0;
+    this.purrCooldown = 0;
+    this.lastConvCaptionKey = "";
     this.stepTimers = { p1: 0.08, p2: 0.08 };
     this.remoteInterpolator.reset();
     this.callbacks.onCaption(null);
@@ -319,6 +353,15 @@ export class MinoGameEngine {
         liftConfig: p.liftConfig ? { ...p.liftConfig } : undefined,
       }));
       this.windZones = (this.chapter.windZones ?? []).map((z) => ({ ...z }));
+      this.interiors = (this.chapter.interiors ?? []).map((z) => ({ ...z }));
+      this.obstacles = (this.chapter.obstacles ?? []).map((o) => ({ ...o }));
+      this.humans = (this.chapter.humans ?? []).map((h) => ({ ...h }));
+      this.conversations = (this.chapter.conversations ?? []).map((c) => ({
+        ...c,
+        lines: c.lines.map((l) => ({ ...l })),
+      }));
+      this.catNpcs = (this.chapter.catNpcs ?? []).map((c) => ({ ...c }));
+      this.dogs = (this.chapter.dogs ?? []).map((d) => ({ ...d }));
       this.collectibles = this.chapter.collectibles.map((c) => ({ ...c }));
       this.checkpoints = this.chapter.checkpoints.map((cp) => ({ ...cp }));
       this.storyBeats = this.chapter.storyBeats.map((b) => ({ ...b }));
@@ -352,9 +395,14 @@ export class MinoGameEngine {
         brokenSkylights: 0,
         chapterId: this.chapter.id,
         checkpointId: resumeFrom?.checkpointId ?? null,
+        lives: PHYSICS.maxLives,
+        maxLives: PHYSICS.maxLives,
+        healProgress: 0,
+        comfortedHumans: 0,
+        brokenObstacles: 0,
       };
       this.cameraX = Math.max(-120, spawnX - window.innerWidth * 0.28);
-      this.cameraY = 0;
+      this.cameraY = Math.max(-160, Math.min(180, spawnY - 410));
 
       if (this.coopTransport && !suppressChapterSyncBroadcast) {
         this.sendChapterSync();
@@ -365,6 +413,12 @@ export class MinoGameEngine {
         { id: "end-start", x: -120, y: 410, width: 460, height: 480, kind: "roof", hasRailing: true, signText: "MINO" },
       ];
       this.windZones = [];
+      this.interiors = [];
+      this.obstacles = [];
+      this.humans = [];
+      this.conversations = [];
+      this.catNpcs = [];
+      this.dogs = [];
       this.collectibles = [
         { id: "end-init-1", x: 180, y: 365, kind: "kibble", collected: false, bobOffset: 0.2 },
         { id: "end-init-2", x: 250, y: 365, kind: "kibble", collected: false, bobOffset: 0.8 },
@@ -387,6 +441,11 @@ export class MinoGameEngine {
         brokenSkylights: 0,
         chapterId: "endless",
         checkpointId: null,
+        lives: PHYSICS.maxLives,
+        maxLives: PHYSICS.maxLives,
+        healProgress: 0,
+        comfortedHumans: 0,
+        brokenObstacles: 0,
       };
       this.cameraX = -90;
       this.cameraY = 0;
@@ -419,11 +478,25 @@ export class MinoGameEngine {
         while (this.accumulator >= FIXED_DT) {
           const p1In = firstStep
             ? p1Peek
-            : { ...p1Peek, jumpPressed: false, burnPressed: false, pausePressed: false };
+            : {
+                ...p1Peek,
+                jumpPressed: false,
+                burnPressed: false,
+                pausePressed: false,
+                meowPressed: false,
+                swipePressed: false,
+              };
           const p2In = p2Peek
             ? firstStep
               ? p2Peek
-              : { ...p2Peek, jumpPressed: false, burnPressed: false, pausePressed: false }
+              : {
+                  ...p2Peek,
+                  jumpPressed: false,
+                  burnPressed: false,
+                  pausePressed: false,
+                  meowPressed: false,
+                  swipePressed: false,
+                }
             : null;
           this.stepSimulation(p1In, p2In, FIXED_DT);
           this.accumulator -= FIXED_DT;
@@ -461,6 +534,9 @@ export class MinoGameEngine {
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
     }
+    if (this.purrCooldown > 0) {
+      this.purrCooldown = Math.max(0, this.purrCooldown - dt);
+    }
 
     for (const cat of this.cats) {
       const input = cat.id === "p1" ? p1Input : p2Input;
@@ -473,7 +549,15 @@ export class MinoGameEngine {
         this.collectibles,
         dt,
         this.windZones,
+        this.obstacles,
       );
+
+      if (ev.healedLife) {
+        this.sound.playHealLife();
+        this.spawnBurst(cat.x, cat.y - 24, 14, PALETTE.ink, 155);
+        this.captionTimer = Math.max(this.captionTimer, 2.8);
+        this.callbacks.onCaption("Şişmanken zayıfladın — +1 can yenilendi!");
+      }
 
       if (ev.jumped) {
         this.sound.playJump(cat.weight);
@@ -594,8 +678,113 @@ export class MinoGameEngine {
       }
 
       if (ev.fellOut) {
+        const hit = damageCat(cat, 1);
+        this.sound.playHurt();
+        this.input.triggerInputRumble(cat.id, 0.72, 0.48, 160);
+        if (hit.gameOver && !this.gameOverTriggered) {
+          this.triggerGameOver();
+          return;
+        }
         this.respawnCat(cat);
       }
+    }
+
+    // Living city AI: meow, breed paw-swipe vs obstacles/dogs, AFK/co-op animations, human moods & conversations
+    const livingEvents = stepLivingWorld({
+      cats: this.cats,
+      inputs: {
+        p1: p1Input,
+        ...(p2Input ? { p2: p2Input } : {}),
+      },
+      platforms: this.platforms,
+      obstacles: this.obstacles,
+      humans: this.humans,
+      conversations: this.conversations,
+      catNpcs: this.catNpcs,
+      dogs: this.dogs,
+      collectibles: this.collectibles,
+      dt,
+      time: this.elapsed,
+    });
+
+    for (const m of livingEvents.meowedCats) {
+      const cat = this.cats.find((c) => c.id === m.catId);
+      this.sound.playMeow(cat?.weight ?? 24, m.catId === "p2" ? 1 : 0);
+    }
+    for (const sw of livingEvents.swipedCats) {
+      this.sound.playSwipe(sw.power);
+      this.spawnBurst(sw.x + sw.facing * 24, sw.y - 18, sw.power >= 2.5 ? 9 : 4, PALETTE.ink, 130);
+      this.input.triggerInputRumble(sw.catId, sw.power >= 2.5 ? 0.36 : 0.14, 0.22, 65);
+    }
+    for (const obs of livingEvents.hitObstacles) {
+      this.spawnBurst(obs.x + obs.width * 0.5, obs.y + obs.height * 0.5, 6, PALETTE.graphite, 125);
+    }
+    for (const br of livingEvents.brokenObstacles) {
+      this.sound.playBreak();
+      this.triggerShake(0.18, 6);
+      this.spawnBurst(
+        br.obstacle.x + br.obstacle.width * 0.5,
+        br.obstacle.y + br.obstacle.height * 0.5,
+        14,
+        PALETTE.ink,
+        195,
+      );
+      this.stats.score += 40;
+      this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+      this.stats.brokenObstacles = (this.stats.brokenObstacles ?? 0) + 1;
+    }
+    for (const rep of livingEvents.repelledDogs) {
+      this.sound.playDogBark();
+      this.spawnBurst(rep.dog.x, rep.dog.y - 20, 10, PALETTE.ink, 175);
+      this.stats.score += 35;
+      this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+    }
+    if (livingEvents.dogBarkedIds.length > 0) {
+      this.sound.playDogBark();
+    }
+    for (const bite of livingEvents.dogBitCats) {
+      if (!bite.damaged) continue;
+      this.sound.playHurt();
+      this.triggerShake(0.24, 8.5);
+      this.spawnBurst(bite.cat.x, bite.cat.y - 16, 12, PALETTE.ink, 180);
+      this.input.triggerInputRumble(bite.cat.id, 0.85, 0.6, 190);
+      if (bite.gameOver && !this.gameOverTriggered) {
+        this.triggerGameOver();
+        return;
+      }
+    }
+    for (const comf of livingEvents.comfortedHumans) {
+      this.sound.playComfort();
+      this.spawnBurst(comf.human.x, comf.human.y - 42, 10, PALETTE.taupe, 110);
+      this.stats.score += 80;
+      this.stats.bestScore = Math.max(this.stats.bestScore, this.stats.score);
+      this.stats.comfortedHumans = (this.stats.comfortedHumans ?? 0) + 1;
+      this.captionTimer = Math.max(this.captionTimer, 3.4);
+      this.callbacks.onCaption("Üzgün birine eşlik ettin — içi biraz olsun ısındı.");
+    }
+    if (livingEvents.pettedCatIds.length > 0 && this.purrCooldown <= 0) {
+      this.sound.playPurr();
+      this.purrCooldown = 1.65;
+    }
+    for (const npcMeow of livingEvents.npcCatMeowed) {
+      this.sound.playMeow(20, 2);
+      this.spawnBurst(npcMeow.catNpc.x, npcMeow.catNpc.y - 20, 4, PALETTE.taupe, 65);
+    }
+    if (livingEvents.activeConversation) {
+      const conv = livingEvents.activeConversation;
+      const key = `${conv.conversationId}:${conv.lineIndex}`;
+      if (key !== this.lastConvCaptionKey && this.captionTimer <= 0.15) {
+        this.lastConvCaptionKey = key;
+        this.captionTimer = 3.2;
+        this.callbacks.onCaption(`${conv.speakerName}: "${conv.text}"`);
+      }
+    } else if (livingEvents.captionHint && this.captionTimer <= 0.15) {
+      this.captionTimer = 2.6;
+      this.callbacks.onCaption(livingEvents.captionHint);
+    }
+    if (livingEvents.anyGameOver && !this.gameOverTriggered) {
+      this.triggerGameOver();
+      return;
     }
 
     // Advance interpolated remote partner position before counterweight lift evaluation
@@ -679,14 +868,27 @@ export class MinoGameEngine {
       pt.vy += 420 * dt;
     }
 
-    // Smooth camera follow (centers nicely for 1P or 2P co-op)
+    // Smooth horizontal + vertical camera follow (frames rooftops, interiors & Istanbul streets cleanly)
     const vw = window.innerWidth;
     const focusX =
       this.cats.length > 1
         ? (this.cats[0].x + this.cats[1].x) * 0.5
         : (this.cats[0]?.x ?? 0);
+    const focusY =
+      this.cats.length > 1
+        ? (this.cats[0].y + this.cats[1].y) * 0.5
+        : (this.cats[0]?.y ?? 410);
     const targetCamX = focusX - vw * 0.34;
+    const targetCamY = Math.max(-160, Math.min(180, focusY - 410));
     this.cameraX += (targetCamX - this.cameraX) * Math.min(1, dt * 6.5);
+    this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * 5.2);
+
+    // Keep stats synced with lead cat's 9 lives & weight-loss healing progress
+    if (leadCat) {
+      this.stats.lives = leadCat.lives;
+      this.stats.maxLives = leadCat.maxLives;
+      this.stats.healProgress = Math.round(leadCat.fatBurnHealProgress);
+    }
 
     // Broadcast co-op snapshot at ~20 Hz when online/LAN transport is active
     if (this.coopTransport && leadCat) {
@@ -875,6 +1077,30 @@ export class MinoGameEngine {
     }
   }
 
+  private triggerGameOver(): void {
+    this.gameOverTriggered = true;
+    this.paused = true;
+    const p1 = this.cats[0];
+    if (p1) {
+      this.stats.lives = p1.lives;
+      this.stats.maxLives = p1.maxLives;
+      this.stats.healProgress = Math.round(p1.fatBurnHealProgress);
+    }
+    this.pushHud();
+    if (this.callbacks.onGameOver) {
+      this.callbacks.onGameOver(this.getStats());
+    } else {
+      // Fallback: restore 9 lives and respawn at active checkpoint
+      for (const cat of this.cats) {
+        cat.lives = cat.maxLives;
+        cat.fatBurnHealProgress = 0;
+        this.respawnCat(cat);
+      }
+      this.gameOverTriggered = false;
+      this.paused = false;
+    }
+  }
+
   private respawnCat(cat: CatEntity): void {
     if (this.mode === "story") {
       const activeCp = [...this.checkpoints].reverse().find((c) => c.activated);
@@ -924,12 +1150,29 @@ export class MinoGameEngine {
       score: this.stats.score,
       chapterLabel: this.mode === "story" ? this.chapter.code : "SONSUZ ÇATILAR",
       coopActive: this.coopEnabled,
+      lives: p1.lives,
+      maxLives: p1.maxLives,
+      healProgress: Math.min(100, Math.round((p1.fatBurnHealProgress / PHYSICS.fatBurnHealThreshold) * 100)),
+      coatStyle: p1.coatStyle,
     });
   }
 
   private renderOnce(): void {
     const shakeX = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeMagnitude : 0;
     const shakeY = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeMagnitude : 0;
+    const p1 = this.cats[0];
+    const inInterior = Boolean(
+      p1 &&
+        this.interiors.some(
+          (z) =>
+            p1.x >= z.x &&
+            p1.x <= z.x + z.width &&
+            p1.y - 16 >= z.y &&
+            p1.y - 16 <= z.y + z.height,
+        ),
+    );
+    const streetLevel = Boolean(p1 && p1.y >= 490);
+
     this.renderer.render({
       cameraX: this.cameraX,
       cameraY: this.cameraY,
@@ -946,6 +1189,14 @@ export class MinoGameEngine {
       windZones: this.windZones,
       chapterId: this.mode === "story" ? this.chapter.id : "endless",
       justAteTimers: this.justAteTimers,
+      interiors: this.interiors,
+      obstacles: this.obstacles,
+      humans: this.humans,
+      conversations: this.conversations,
+      catNpcs: this.catNpcs,
+      dogs: this.dogs,
+      inInterior,
+      streetLevel,
     });
   }
 }
