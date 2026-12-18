@@ -43,7 +43,47 @@ export const PHYSICS = {
   windMaxGroundDrift: 420,
   windMaxUpdraftSpeed: 720,
   fallResetY: 980,
+  maxLives: 9,
+  fatBurnHealMinWeight: 50,
+  fatBurnHealThreshold: 30,
+  invulnDuration: 1.65,
+  swipeDuration: 0.24,
+  swipeCooldown: 0.42,
+  meowDuration: 1.15,
 } as const;
+
+/**
+ * Breed-specific paw/claw swipe strength:
+ * - Tabby (Tekir): powerhouse street cat (3.0)
+ * - Calico-mono: sturdy rooftop scrappy (2.0)
+ * - Tuxedo (Simokin): agile gentle breed (1.4)
+ * - Van (Cins kedi): delicate aristocratic paw (1.0)
+ */
+export function getCoatSwipePower(coat: CoatStyle): number {
+  switch (coat) {
+    case "tabby":
+      return 3.0;
+    case "calico-mono":
+      return 2.0;
+    case "tuxedo":
+      return 1.4;
+    case "van":
+      return 1.0;
+  }
+}
+
+export function getCoatSwipeLabel(coat: CoatStyle): string {
+  switch (coat) {
+    case "tabby":
+      return "Güçlü Tekir Pençesi";
+    case "calico-mono":
+      return "Çevik Sokak Patisi";
+    case "tuxedo":
+      return "Orta Pati";
+    case "van":
+      return "Zarif Cins Patisi";
+  }
+}
 
 export function clampWeight(weight: number): number {
   return Math.max(0, Math.min(100, weight));
@@ -158,10 +198,11 @@ export function createCat(
   weight = 22,
   coatStyle?: CoatStyle,
 ): CatEntity {
+  const resolvedCoat: CoatStyle = coatStyle ?? (id === "p1" ? "tuxedo" : "calico-mono");
   return {
     id,
     name,
-    coatStyle: coatStyle ?? (id === "p1" ? "tuxedo" : "calico-mono"),
+    coatStyle: resolvedCoat,
     x,
     y,
     vx: 0,
@@ -178,6 +219,21 @@ export function createCat(
     squashY: 1,
     animTime: 0,
     animState: "idle",
+    lives: PHYSICS.maxLives,
+    maxLives: PHYSICS.maxLives,
+    fatBurnHealProgress: 0,
+    invulnTimer: 0,
+    healFlashTimer: 0,
+    idleTimer: 0,
+    idleBehavior: "none",
+    idleBehaviorTimer: 0,
+    afkHomeX: x,
+    meowTimer: 0,
+    meowText: undefined,
+    swipeTimer: 0,
+    swipeCooldown: 0,
+    swipePower: getCoatSwipePower(resolvedCoat),
+    pettedTimer: 0,
   };
 }
 

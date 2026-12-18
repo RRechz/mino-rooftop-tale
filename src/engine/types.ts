@@ -2,13 +2,159 @@ export type WeightTier = "light" | "normal" | "heavy";
 
 export type CatAnimState = "idle" | "run" | "jump" | "fall" | "slam";
 
+export type CatIdleBehavior =
+  | "none"
+  | "sit"
+  | "groom"
+  | "stretch"
+  | "sleep"
+  | "tailchase"
+  | "pace"
+  | "coop_boop"
+  | "coop_groom";
+
 export type CoatStyle = "tuxedo" | "calico-mono" | "tabby" | "van";
 
 export type GameMode = "story" | "endless";
 
-export type PlatformKind = "roof" | "fragile" | "bridge" | "ledge" | "awning" | "lift";
+export type PlatformKind =
+  | "roof"
+  | "fragile"
+  | "bridge"
+  | "ledge"
+  | "awning"
+  | "lift"
+  | "street"
+  | "interior_floor";
 
 export type CollectibleKind = "kibble" | "can";
+
+export type InteriorTheme =
+  | "apartment"
+  | "bakery"
+  | "stairwell"
+  | "greenhouse"
+  | "workshop"
+  | "teahouse";
+
+export interface InteriorZone {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  theme: InteriorTheme;
+  label?: string;
+  hasLamp?: boolean;
+  hasBookshelf?: boolean;
+  hasWindow?: boolean;
+}
+
+export type SwipableObstacleKind = "crate" | "box" | "shutter" | "grate" | "trashbin";
+
+export interface SwipableObstacle {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind: SwipableObstacleKind;
+  hp: number;
+  maxHp: number;
+  broken?: boolean;
+  hitTimer?: number;
+  blocksPassage?: boolean;
+  dropKibble?: boolean;
+}
+
+export type HumanMood = "angry" | "sad" | "happy" | "curious" | "chatting";
+
+export type HumanState =
+  | "idle"
+  | "steaming"
+  | "smoking"
+  | "chasing_pet"
+  | "approaching"
+  | "petting"
+  | "comforted"
+  | "chatting"
+  | "tired";
+
+export interface HumanNpc {
+  id: string;
+  name?: string;
+  x: number;
+  y: number;
+  homeX: number;
+  patrolMinX?: number;
+  patrolMaxX?: number;
+  facing: 1 | -1;
+  mood: HumanMood;
+  state: HumanState;
+  stateTimer?: number;
+  comforted?: boolean;
+  comfortProgress?: number;
+  speechText?: string;
+  speechTimer?: number;
+  rewardDropped?: boolean;
+  seated?: boolean;
+}
+
+export interface NpcConversationLine {
+  speakerName: string;
+  speakerId?: string;
+  text: string;
+  durationSec: number;
+}
+
+export interface NpcConversation {
+  id: string;
+  triggerX: number;
+  triggerY?: number;
+  radius: number;
+  lines: NpcConversationLine[];
+  currentIndex?: number;
+  lineTimer?: number;
+  active?: boolean;
+  completed?: boolean;
+}
+
+export interface CatNpc {
+  id: string;
+  name: string;
+  coatStyle: CoatStyle;
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  meowTimer?: number;
+  speechText?: string;
+  animTime?: number;
+  resting?: boolean;
+}
+
+export type DogState =
+  | "sleeping"
+  | "patrol"
+  | "alert"
+  | "chasing"
+  | "barking_below"
+  | "stunned";
+
+export interface DogNpc {
+  id: string;
+  name?: string;
+  x: number;
+  y: number;
+  homeX: number;
+  patrolMinX: number;
+  patrolMaxX: number;
+  vx: number;
+  facing: 1 | -1;
+  state: DogState;
+  stateTimer?: number;
+  barkTimer?: number;
+  stunnedTimer?: number;
+}
 
 export interface LiftConfig {
   restY: number;
@@ -103,6 +249,24 @@ export interface CatEntity {
   squashY: number;
   animTime: number;
   animState: CatAnimState;
+  // 9 Lives & plump weight-loss healing
+  lives: number;
+  maxLives: number;
+  fatBurnHealProgress: number; // 0..30 plump weight shed converts to +1 life
+  invulnTimer: number;
+  healFlashTimer: number;
+  // Expressive idle / AFK & co-op social behaviors
+  idleTimer: number;
+  idleBehavior: CatIdleBehavior;
+  idleBehaviorTimer: number;
+  afkHomeX: number;
+  // Meow, paw swipe & petting states
+  meowTimer: number;
+  meowText?: string;
+  swipeTimer: number;
+  swipeCooldown: number;
+  swipePower: number;
+  pettedTimer: number;
 }
 
 export interface PlayerInputState {
@@ -112,6 +276,8 @@ export interface PlayerInputState {
   burnPressed: boolean;
   slamHeld: boolean;
   pausePressed: boolean;
+  meowPressed?: boolean;
+  swipePressed?: boolean;
 }
 
 export interface ChapterDefinition {
@@ -129,6 +295,12 @@ export interface ChapterDefinition {
   checkpoints: Checkpoint[];
   storyBeats: StoryBeat[];
   windZones?: WindZone[];
+  interiors?: InteriorZone[];
+  obstacles?: SwipableObstacle[];
+  humans?: HumanNpc[];
+  conversations?: NpcConversation[];
+  catNpcs?: CatNpc[];
+  dogs?: DogNpc[];
 }
 
 export interface RuntimeStats {
@@ -139,4 +311,9 @@ export interface RuntimeStats {
   brokenSkylights: number;
   chapterId: string;
   checkpointId: string | null;
+  lives?: number;
+  maxLives?: number;
+  healProgress?: number;
+  comfortedHumans?: number;
+  brokenObstacles?: number;
 }
