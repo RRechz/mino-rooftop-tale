@@ -92,6 +92,7 @@ export class MinoGameEngine {
   private cats: CatEntity[] = [];
   private particles: Particle[] = [];
   private stepTimers: Record<"p1" | "p2", number> = { p1: 0.08, p2: 0.08 };
+  private justAteTimers: Record<"p1" | "p2", number> = { p1: 0, p2: 0 };
 
   private cameraX = 0;
   private cameraY = 0;
@@ -563,9 +564,17 @@ export class MinoGameEngine {
           color: PALETTE.taupe,
         });
       }
+      if (this.justAteTimers[cat.id] > 0) {
+        this.justAteTimers[cat.id] = Math.max(0, this.justAteTimers[cat.id] - dt);
+      }
+
       for (const item of ev.collected) {
         const mult = getScoreMultiplier(cat.weight);
         this.stats.treats += 1;
+        this.justAteTimers[cat.id] = Math.max(
+          this.justAteTimers[cat.id],
+          item.kind === "can" ? 1.1 : 0.65,
+        );
         if (item.kind === "can") {
           this.stats.cans += 1;
           this.stats.score += 50 * mult;
@@ -935,6 +944,8 @@ export class MinoGameEngine {
       goalX: this.mode === "story" ? this.chapter.goalX : undefined,
       goalY: this.mode === "story" ? this.chapter.goalY : undefined,
       windZones: this.windZones,
+      chapterId: this.mode === "story" ? this.chapter.id : "endless",
+      justAteTimers: this.justAteTimers,
     });
   }
 }
