@@ -1,15 +1,27 @@
-import type { ChapterDefinition, Collectible, Platform, WindZone } from "../engine/types";
+import type {
+  CatNpc,
+  ChapterDefinition,
+  Collectible,
+  DogNpc,
+  HumanNpc,
+  InteriorZone,
+  NpcConversation,
+  Platform,
+  SwipableObstacle,
+  WindZone,
+} from "../engine/types";
 
 /**
- * Chapter 5: "Sıcak Pencere" (The Warm Window)
- * Dawn calm final ascent blending awnings, a gentle counterweight lift pair,
- * a sunlit skylight attic secret, a morning thermal updraft, and the poetic climax:
- * an irresistible row of gleaming Cat Cans right before the final leap home,
- * where Mino pauses at the glowing attic window and invites Sora inside.
+ * Chapter 5: "Sıcak Pencere — Şafak ve Eve Dönüş"
+ * Dawn over the Bosphorus & Golden Horn: climbing through the Lantern Maker's nostalgic
+ * clockwork/lantern workshop, counterweight dawn hoist, sunlit attic memory room, warm
+ * apartment stairwell, one last playful morning street dog chase with neighborhood friends
+ * cheering along, morning thermal updraft, the poetic feast table temptation, and the
+ * emotional finale reaching the Warm Attic Window home with Sora!
  */
 export function createChapter5(): ChapterDefinition {
   const platforms: Platform[] = [
-    // Dawn starting terrace
+    // Act 1: Dawn starting terrace
     {
       id: "ch5-r1",
       x: -120,
@@ -40,12 +52,21 @@ export function createChapter5(): ChapterDefinition {
       height: 18,
       kind: "bridge",
     },
-    // Supply terrace before Dawn Counterweight Hoist
+    // Interior 1 floor: Saatçi & Fener Ustası Eski Atölyesi (80px hop from catwalk)
+    {
+      id: "ch5-int-fl1",
+      x: 860,
+      y: 330,
+      width: 560,
+      height: 520,
+      kind: "interior_floor",
+    },
+    // Supply terrace before Dawn Counterweight Hoist (seamless 10px step up from workshop)
     {
       id: "ch5-r2",
-      x: 865,
+      x: 1420,
       y: 320,
-      width: 350,
+      width: 360,
       height: 530,
       kind: "roof",
       hasWaterTower: true,
@@ -55,7 +76,7 @@ export function createChapter5(): ChapterDefinition {
     // Dawn Counterweight Lift Pair (solvable solo & 2P co-op)
     {
       id: "ch5-lift-a",
-      x: 1275,
+      x: 1840,
       y: 270,
       width: 140,
       height: 22,
@@ -69,7 +90,7 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-b-ret",
-      x: 1422,
+      x: 1987,
       y: 392,
       width: 46,
       height: 14,
@@ -77,7 +98,7 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-lift-b",
-      x: 1475,
+      x: 2040,
       y: 455,
       width: 140,
       height: 22,
@@ -91,9 +112,9 @@ export function createChapter5(): ChapterDefinition {
     // Checkpoint 1: Dawn Overlook Balcony
     {
       id: "ch5-r3",
-      x: 1680,
+      x: 2245,
       y: 300,
-      width: 400,
+      width: 420,
       height: 550,
       kind: "roof",
       hasRailing: true,
@@ -101,10 +122,10 @@ export function createChapter5(): ChapterDefinition {
       windowCols: 5,
       windowRows: 6,
     },
-    // Sunlit attic skylight + hidden memory room with zero-softlock escape
+    // Act 2: Sunlit attic skylight + hidden memory room with zero-softlock escape
     {
       id: "ch5-r4a",
-      x: 2155,
+      x: 2740,
       y: 345,
       width: 150,
       height: 505,
@@ -114,7 +135,7 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-frag1",
-      x: 2305,
+      x: 2890,
       y: 345,
       width: 150,
       height: 22,
@@ -122,7 +143,7 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-r4-secret",
-      x: 2295,
+      x: 2880,
       y: 480,
       width: 265,
       height: 370,
@@ -132,7 +153,7 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-b-esc",
-      x: 2420,
+      x: 3005,
       y: 440,
       width: 62,
       height: 14,
@@ -140,17 +161,38 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-awn-esc",
-      x: 2486,
+      x: 3071,
       y: 405,
       width: 78,
       height: 20,
       kind: "awning",
       bounceFactor: 1.18,
     },
-    // Terrace before morning thermal updraft
+    // Checkpoint 2: Gün Doğumu Terası leading into Warm Apartment Stairwell
+    {
+      id: "ch5-r4b",
+      x: 3165,
+      y: 355,
+      width: 340,
+      height: 495,
+      kind: "roof",
+      hasRailing: true,
+      windowCols: 4,
+      windowRows: 5,
+    },
+    // Interior 2 floor: Sıcak Apartman Sahanlığı (seamless entry from ch5-r4b)
+    {
+      id: "ch5-int-fl2",
+      x: 3505,
+      y: 355,
+      width: 540,
+      height: 495,
+      kind: "interior_floor",
+    },
+    // Terrace exiting warm apartment stairwell
     {
       id: "ch5-r5",
-      x: 2580,
+      x: 4045,
       y: 355,
       width: 310,
       height: 495,
@@ -158,10 +200,75 @@ export function createChapter5(): ChapterDefinition {
       windowCols: 4,
       windowRows: 5,
     },
-    // Safety / boost awning beneath the morning breeze
+    // Act 3: Descent step to sunlit morning cobblestone street
+    {
+      id: "ch5-b-desc",
+      x: 4405,
+      y: 460,
+      width: 120,
+      height: 16,
+      kind: "bridge",
+    },
+    // Sunlit morning cobblestone street (y=550) with playful dog Poyraz & cheering locals
+    {
+      id: "ch5-st1",
+      x: 4510,
+      y: 550,
+      width: 1220,
+      height: 300,
+      kind: "street",
+    },
+    // Optional rooftop/awning escape route ABOVE Poyraz (y=415..468)
+    {
+      id: "ch5-awn-st1",
+      x: 4620,
+      y: 468,
+      width: 115,
+      height: 22,
+      kind: "awning",
+      bounceFactor: 1.05,
+    },
+    {
+      id: "ch5-b-st1",
+      x: 4800,
+      y: 420,
+      width: 265,
+      height: 18,
+      kind: "bridge",
+    },
+    {
+      id: "ch5-b-st2",
+      x: 5145,
+      y: 415,
+      width: 265,
+      height: 18,
+      kind: "bridge",
+    },
+    // Stepped climb back onto rooftops (550 -> 465 -> 385)
+    {
+      id: "ch5-b-climb1",
+      x: 5610,
+      y: 465,
+      width: 125,
+      height: 16,
+      kind: "bridge",
+    },
+    // Checkpoint 3: Terrace before morning thermal updraft
+    {
+      id: "ch5-r5b",
+      x: 5765,
+      y: 385,
+      width: 320,
+      height: 465,
+      kind: "roof",
+      hasRailing: true,
+      windowCols: 4,
+      windowRows: 5,
+    },
+    // Act 4: Safety / boost awning beneath the morning breeze
     {
       id: "ch5-awn2",
-      x: 2985,
+      x: 6180,
       y: 425,
       width: 130,
       height: 22,
@@ -171,9 +278,9 @@ export function createChapter5(): ChapterDefinition {
     // High dawn crest overlooking the final feast roof
     {
       id: "ch5-r6",
-      x: 3220,
+      x: 6415,
       y: 265,
-      width: 280,
+      width: 295,
       height: 585,
       kind: "roof",
       signText: "CH05",
@@ -182,16 +289,16 @@ export function createChapter5(): ChapterDefinition {
     },
     {
       id: "ch5-b2",
-      x: 3555,
+      x: 6765,
       y: 310,
-      width: 100,
+      width: 105,
       height: 18,
       kind: "bridge",
     },
-    // Checkpoint 2 + The Poetic Final Feast Terrace right before the final gap home!
+    // Checkpoint 4 + The Poetic Final Feast Terrace right before the final gap home!
     {
       id: "ch5-r7-feast",
-      x: 3695,
+      x: 6910,
       y: 350,
       width: 415,
       height: 500,
@@ -203,14 +310,14 @@ export function createChapter5(): ChapterDefinition {
     // Final Home Attic Window Roof (155px gap, +75px climb — requires staying light or burning!)
     {
       id: "ch5-r8-goal",
-      x: 4265,
+      x: 7480,
       y: 275,
-      width: 460,
+      width: 720,
       height: 575,
       kind: "roof",
       hasRailing: true,
       signText: "EV",
-      windowCols: 5,
+      windowCols: 6,
       windowRows: 6,
     },
   ];
@@ -219,12 +326,310 @@ export function createChapter5(): ChapterDefinition {
     // Calm morning thermal updraft lifting light Mino toward the final skyline
     {
       id: "ch5-wind-up1",
-      x: 2925,
+      x: 6120,
       y: 145,
-      width: 290,
+      width: 295,
       height: 315,
       forceX: 65,
       forceY: -2950,
+    },
+  ];
+
+  const interiors: InteriorZone[] = [
+    {
+      id: "ch5-int-workshop",
+      x: 860,
+      y: 150,
+      width: 560,
+      height: 180,
+      theme: "workshop",
+      label: "Saatçi & Fener Ustası Atölyesi",
+      hasLamp: true,
+      hasBookshelf: true,
+      hasWindow: true,
+    },
+    {
+      id: "ch5-int-stairwell",
+      x: 3505,
+      y: 175,
+      width: 540,
+      height: 180,
+      theme: "stairwell",
+      label: "Sıcak Apartman Sahanlığı",
+      hasLamp: true,
+      hasBookshelf: true,
+      hasWindow: true,
+    },
+  ];
+
+  const obstacles: SwipableObstacle[] = [
+    {
+      id: "ch5-obs-crate1",
+      x: 1020,
+      y: 282,
+      width: 46,
+      height: 48,
+      kind: "crate",
+      hp: 3,
+      maxHp: 3,
+      blocksPassage: true,
+      dropKibble: true,
+    },
+    {
+      id: "ch5-obs-box1",
+      x: 3675,
+      y: 311,
+      width: 44,
+      height: 44,
+      kind: "box",
+      hp: 2,
+      maxHp: 2,
+      blocksPassage: true,
+      dropKibble: true,
+    },
+    {
+      id: "ch5-obs-trash1",
+      x: 4860,
+      y: 504,
+      width: 42,
+      height: 46,
+      kind: "trashbin",
+      hp: 2,
+      maxHp: 2,
+      blocksPassage: false,
+      dropKibble: true,
+    },
+    {
+      id: "ch5-obs-shutter1",
+      x: 6600,
+      y: 215,
+      width: 40,
+      height: 50,
+      kind: "shutter",
+      hp: 2,
+      maxHp: 2,
+      blocksPassage: true,
+      dropKibble: false,
+    },
+  ];
+
+  const humans: HumanNpc[] = [
+    {
+      id: "ch5-h-ihsan",
+      name: "Saatçi İhsan",
+      x: 1170,
+      y: 330,
+      homeX: 1170,
+      patrolMinX: 1095,
+      patrolMaxX: 1245,
+      facing: 1,
+      mood: "sad",
+      state: "smoking",
+    },
+    {
+      id: "ch5-h-arda",
+      name: "Çırak Arda",
+      x: 1330,
+      y: 330,
+      homeX: 1330,
+      patrolMinX: 1265,
+      patrolMaxX: 1390,
+      facing: -1,
+      mood: "curious",
+      state: "idle",
+    },
+    {
+      id: "ch5-h-sibel",
+      name: "Sibel",
+      x: 2475,
+      y: 300,
+      homeX: 2475,
+      patrolMinX: 2445,
+      patrolMaxX: 2505,
+      facing: 1,
+      mood: "chatting",
+      state: "chatting",
+    },
+    {
+      id: "ch5-h-tamer",
+      name: "Tamer",
+      x: 2555,
+      y: 300,
+      homeX: 2555,
+      patrolMinX: 2525,
+      patrolMaxX: 2585,
+      facing: -1,
+      mood: "chatting",
+      state: "chatting",
+    },
+    {
+      id: "ch5-h-sevket",
+      name: "Yönetici Şevket",
+      x: 3395,
+      y: 355,
+      homeX: 3395,
+      patrolMinX: 3320,
+      patrolMaxX: 3465,
+      facing: -1,
+      mood: "angry",
+      state: "steaming",
+    },
+    {
+      id: "ch5-h-gulay",
+      name: "Gülay Abla",
+      x: 3825,
+      y: 355,
+      homeX: 3825,
+      patrolMinX: 3735,
+      patrolMaxX: 3945,
+      facing: -1,
+      mood: "happy",
+      state: "idle",
+    },
+    {
+      id: "ch5-h-osman",
+      name: "Bakkal Osman",
+      x: 5525,
+      y: 550,
+      homeX: 5525,
+      patrolMinX: 5495,
+      patrolMaxX: 5555,
+      facing: 1,
+      mood: "chatting",
+      state: "chatting",
+    },
+    {
+      id: "ch5-h-ali",
+      name: "Simitçi Ali",
+      x: 5605,
+      y: 550,
+      homeX: 5605,
+      patrolMinX: 5575,
+      patrolMaxX: 5635,
+      facing: -1,
+      mood: "chatting",
+      state: "chatting",
+    },
+  ];
+
+  const conversations: NpcConversation[] = [
+    {
+      id: "ch5-conv-dawn",
+      triggerX: 2515,
+      triggerY: 300,
+      radius: 195,
+      lines: [
+        {
+          speakerName: "Sibel",
+          speakerId: "ch5-h-sibel",
+          text: "Güneş Haliç'ten doğuyor, mahallenin ışıkları da yavaş yavaş geri geliyor!",
+          durationSec: 4.0,
+        },
+        {
+          speakerName: "Tamer",
+          speakerId: "ch5-h-tamer",
+          text: "Tüm gece sönmeden yanan tek pencere Fenerci Usta'nın çatı katıydı.",
+          durationSec: 4.0,
+        },
+        {
+          speakerName: "Sibel",
+          speakerId: "ch5-h-sibel",
+          text: "Bak, bütün mahallenin kedileri çatılardan o tarafa doğru sesleniyor!",
+          durationSec: 3.9,
+        },
+        {
+          speakerName: "Tamer",
+          speakerId: "ch5-h-tamer",
+          text: "Mino nihayet eve dönüyor galiba... Yanında vefalı dostu Sora bile var.",
+          durationSec: 4.1,
+        },
+      ],
+    },
+    {
+      id: "ch5-conv-homecoming",
+      triggerX: 5565,
+      triggerY: 550,
+      radius: 195,
+      lines: [
+        {
+          speakerName: "Simitçi Ali",
+          speakerId: "ch5-h-ali",
+          text: "Taze simitler çıktı Osman abi! Şu geçen kedi bizim Mino değil mi?",
+          durationSec: 3.8,
+        },
+        {
+          speakerName: "Bakkal Osman",
+          speakerId: "ch5-h-osman",
+          text: "Ta kendisi! Bütün gece Galata'dan Anten Sırtı'na kadar dolaşmış kerata.",
+          durationSec: 4.0,
+        },
+        {
+          speakerName: "Simitçi Ali",
+          speakerId: "ch5-h-ali",
+          text: "Fenerci Usta sabah erkenden karşı çatıya koca bir konserve ziyafeti dizmiş.",
+          durationSec: 4.1,
+        },
+        {
+          speakerName: "Bakkal Osman",
+          speakerId: "ch5-h-osman",
+          text: "İnşallah hepsini yiyip ağırlaşmaz da son zıplayışı rahatça yapar!",
+          durationSec: 4.0,
+        },
+      ],
+    },
+  ];
+
+  const catNpcs: CatNpc[] = [
+    {
+      id: "ch5-cat-pamuk",
+      name: "Pamuk",
+      coatStyle: "van",
+      x: 225,
+      y: 420,
+      facing: 1,
+      resting: false,
+    },
+    {
+      id: "ch5-cat-zeytin",
+      name: "Zeytin",
+      coatStyle: "tuxedo",
+      x: 930,
+      y: 330,
+      facing: 1,
+      resting: true,
+    },
+    {
+      id: "ch5-cat-komur",
+      name: "Kömür",
+      coatStyle: "calico-mono",
+      x: 3980,
+      y: 355,
+      facing: -1,
+      resting: false,
+    },
+    {
+      id: "ch5-cat-tarcin",
+      name: "Tarçın",
+      coatStyle: "tabby",
+      x: 6010,
+      y: 385,
+      facing: -1,
+      resting: false,
+    },
+  ];
+
+  const dogs: DogNpc[] = [
+    {
+      id: "ch5-dog-poyraz",
+      name: "Poyraz",
+      x: 5060,
+      y: 550,
+      homeX: 5060,
+      patrolMinX: 4770,
+      patrolMaxX: 5380,
+      vx: 0,
+      facing: -1,
+      state: "patrol",
     },
   ];
 
@@ -233,87 +638,103 @@ export function createChapter5(): ChapterDefinition {
     { id: "ch5-k1", x: 240, y: 375, kind: "kibble", collected: false, bobOffset: 0.2 },
     { id: "ch5-k2", x: 480, y: 335, kind: "kibble", collected: false, bobOffset: 0.8 },
     { id: "ch5-k3", x: 700, y: 288, kind: "kibble", collected: false, bobOffset: 1.4 },
+    // Nostalgic workshop treats
+    { id: "ch5-k-int1", x: 965, y: 288, kind: "kibble", collected: false, bobOffset: 0.5 },
+    { id: "ch5-k-int2", x: 1265, y: 288, kind: "kibble", collected: false, bobOffset: 1.1 },
     // Supply cans for Dawn Counterweight Hoist
-    { id: "ch5-can1", x: 985, y: 293, kind: "can", collected: false, bobOffset: 0.4 },
-    { id: "ch5-can2", x: 1065, y: 293, kind: "can", collected: false, bobOffset: 1.0 },
-    { id: "ch5-k4", x: 1135, y: 283, kind: "kibble", collected: false, bobOffset: 1.6 },
-    { id: "ch5-k5", x: 1178, y: 283, kind: "kibble", collected: false, bobOffset: 2.1 },
+    { id: "ch5-can1", x: 1550, y: 293, kind: "can", collected: false, bobOffset: 0.4 },
+    { id: "ch5-can2", x: 1630, y: 293, kind: "can", collected: false, bobOffset: 1.0 },
+    { id: "ch5-k4", x: 1700, y: 283, kind: "kibble", collected: false, bobOffset: 1.6 },
+    { id: "ch5-k5", x: 1743, y: 283, kind: "kibble", collected: false, bobOffset: 2.1 },
     // Lift rise reward
-    { id: "ch5-k6", x: 1550, y: 298, kind: "kibble", collected: false, bobOffset: 0.7 },
+    { id: "ch5-k6", x: 2115, y: 298, kind: "kibble", collected: false, bobOffset: 0.7 },
     // Secret sunlit attic stash under ch5-frag1
-    { id: "ch5-k-s1", x: 2332, y: 452, kind: "kibble", collected: false, bobOffset: 1.1 },
-    { id: "ch5-can-s1", x: 2374, y: 451, kind: "can", collected: false, bobOffset: 1.7 },
-    { id: "ch5-k-s2", x: 2412, y: 452, kind: "kibble", collected: false, bobOffset: 2.3 },
+    { id: "ch5-k-s1", x: 2918, y: 452, kind: "kibble", collected: false, bobOffset: 1.1 },
+    { id: "ch5-can-s1", x: 2960, y: 451, kind: "can", collected: false, bobOffset: 1.7 },
+    { id: "ch5-k-s2", x: 2998, y: 452, kind: "kibble", collected: false, bobOffset: 2.3 },
+    // Warm stairwell & morning street escape rewards
+    { id: "ch5-k-int3", x: 3600, y: 312, kind: "kibble", collected: false, bobOffset: 0.6 },
+    { id: "ch5-k-st1", x: 4930, y: 378, kind: "kibble", collected: false, bobOffset: 1.2 },
+    { id: "ch5-k-st2", x: 5275, y: 372, kind: "kibble", collected: false, bobOffset: 1.8 },
+    { id: "ch5-k-st3", x: 5140, y: 512, kind: "kibble", collected: false, bobOffset: 2.4 },
     // Morning breeze upward trail
-    { id: "ch5-k7", x: 3045, y: 335, kind: "kibble", collected: false, bobOffset: 0.5 },
-    { id: "ch5-k8", x: 3075, y: 260, kind: "kibble", collected: false, bobOffset: 1.2 },
-    { id: "ch5-k9", x: 3150, y: 215, kind: "kibble", collected: false, bobOffset: 1.8 },
+    { id: "ch5-k7", x: 6240, y: 335, kind: "kibble", collected: false, bobOffset: 0.5 },
+    { id: "ch5-k8", x: 6270, y: 260, kind: "kibble", collected: false, bobOffset: 1.2 },
+    { id: "ch5-k9", x: 6345, y: 215, kind: "kibble", collected: false, bobOffset: 1.8 },
     // Irresistible row of Cat Cans right before the final leap home!
-    { id: "ch5-can-feast-1", x: 3855, y: 323, kind: "can", collected: false, bobOffset: 0.3 },
-    { id: "ch5-can-feast-2", x: 3915, y: 323, kind: "can", collected: false, bobOffset: 0.9 },
-    { id: "ch5-can-feast-3", x: 3975, y: 323, kind: "can", collected: false, bobOffset: 1.5 },
-    { id: "ch5-can-feast-4", x: 4035, y: 323, kind: "can", collected: false, bobOffset: 2.1 },
+    { id: "ch5-can-feast-1", x: 7070, y: 323, kind: "can", collected: false, bobOffset: 0.3 },
+    { id: "ch5-can-feast-2", x: 7130, y: 323, kind: "can", collected: false, bobOffset: 0.9 },
+    { id: "ch5-can-feast-3", x: 7190, y: 323, kind: "can", collected: false, bobOffset: 1.5 },
+    { id: "ch5-can-feast-4", x: 7250, y: 323, kind: "can", collected: false, bobOffset: 2.1 },
     // Gentle guiding kibble arc over the final gap to Home
-    { id: "ch5-k-home1", x: 4165, y: 262, kind: "kibble", collected: false, bobOffset: 2.6 },
-    { id: "ch5-k-home2", x: 4220, y: 244, kind: "kibble", collected: false, bobOffset: 3.1 },
+    { id: "ch5-k-home1", x: 7380, y: 262, kind: "kibble", collected: false, bobOffset: 2.6 },
+    { id: "ch5-k-home2", x: 7435, y: 244, kind: "kibble", collected: false, bobOffset: 3.1 },
   ];
 
   return {
     id: "ch5-warm-window",
     index: 5,
     code: "BÖLÜM 05 · SICAK PENCERE",
-    title: "Sıcak Pencere",
+    title: "Sıcak Pencere — Şafak ve Eve Dönüş",
     subtitle: "Yemek istiyorum. Ama eve ulaşmak için zıplamam gerek.",
     spawnX: 40,
     spawnY: 420,
-    goalX: 4530,
+    goalX: 8020,
     goalY: 275,
     platforms,
     windZones,
     collectibles,
+    interiors,
+    obstacles,
+    humans,
+    conversations,
+    catNpcs,
+    dogs,
     checkpoints: [
-      { id: "ch5-cp-1", x: 1765, y: 300, activated: false, label: "Şafak Balkonu" },
-      { id: "ch5-cp-2", x: 3745, y: 350, activated: false, label: "Son Çatı" },
+      { id: "ch5-cp-1", x: 2330, y: 300, activated: false, label: "Şafak Balkonu" },
+      { id: "ch5-cp-2", x: 3250, y: 355, activated: false, label: "Gün Doğumu Terası" },
+      { id: "ch5-cp-3", x: 5850, y: 385, activated: false, label: "Sabah Rüzgârı Terası" },
+      { id: "ch5-cp-4", x: 6960, y: 350, activated: false, label: "Son Çatı" },
     ],
     storyBeats: [
       {
         id: "ch5-beat-1",
         triggerX: 60,
-        text: "Fırtına dindi. İlk şafak ışığı sessiz şehrin çatılarını gümüşe boyuyor.",
+        text: "Fırtına dindi. İlk şafak ışığı Boğaz'ı ve Haliç'in sessiz çatılarını gümüşe boyuyor.",
         durationSec: 4.8,
         triggered: false,
       },
       {
         id: "ch5-beat-2",
-        triggerX: 900,
-        text: "Son bir makara, son birkaç çatı... Yukarıdaki o tek sıcak pencere hâlâ bizi bekliyor.",
+        triggerX: 890,
+        text: "Fenerci Usta'nın eski atölyesi... Duvarlarda hâlâ sıcak ışık ve eski dostların anısı duruyor.",
         durationSec: 5.0,
         triggered: false,
       },
       {
         id: "ch5-beat-3",
-        triggerX: 1740,
+        triggerX: 2300,
         text: "Sora şafak balkonunda durup aşağı baktı; bu kadar yükseğe ilk kez çıkıyor.",
         durationSec: 5.0,
         triggered: false,
       },
       {
         id: "ch5-beat-4",
-        triggerX: 2905,
-        text: "Sabah rüzgârı usulca yükseliyor — hafif ol ve kendini göğe bırak.",
-        durationSec: 4.8,
+        triggerX: 4520,
+        text: "Sabah sokağında Poyraz yine oyun peşinde! Üstteki çatıdan ya da hızlı bir patiyle geçebilirsin.",
+        durationSec: 5.0,
         triggered: false,
       },
       {
         id: "ch5-beat-5",
-        triggerX: 3730,
+        triggerX: 6945,
         text: "Yemek istiyorum. Ama eve ulaşmak için zıplamam gerek.",
         durationSec: 5.6,
         triggered: false,
       },
       {
         id: "ch5-beat-6",
-        triggerX: 4255,
+        triggerX: 7470,
         text: "Sıcak pencere nihayet önünde. Mino eşikte durdu ve Sora'yı içeri davet etti.",
         durationSec: 5.8,
         triggered: false,
