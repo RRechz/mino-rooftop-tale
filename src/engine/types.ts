@@ -2,11 +2,31 @@ export type WeightTier = "light" | "normal" | "heavy";
 
 export type CatAnimState = "idle" | "run" | "jump" | "fall" | "slam";
 
+export type CoatStyle = "tuxedo" | "calico-mono" | "tabby" | "van";
+
 export type GameMode = "story" | "endless";
 
-export type PlatformKind = "roof" | "fragile" | "bridge" | "ledge";
+export type PlatformKind = "roof" | "fragile" | "bridge" | "ledge" | "awning" | "lift";
 
 export type CollectibleKind = "kibble" | "can";
+
+export interface LiftConfig {
+  restY: number;
+  loweredY: number;
+  triggerWeight: number;
+  linkedPlatformId?: string;
+  currentOffset?: number;
+}
+
+export interface WindZone {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  forceX: number;
+  forceY: number;
+}
 
 export interface Platform {
   id: string;
@@ -22,6 +42,9 @@ export interface Platform {
   hasWaterTower?: boolean;
   windowRows?: number;
   windowCols?: number;
+  liftConfig?: LiftConfig;
+  bounceFactor?: number;
+  bounceCompression?: number;
 }
 
 export interface Collectible {
@@ -63,7 +86,7 @@ export interface Particle {
 export interface CatEntity {
   id: "p1" | "p2";
   name: string;
-  coatStyle: "tuxedo" | "calico-mono";
+  coatStyle: CoatStyle;
   x: number;
   y: number;
   vx: number;
@@ -105,6 +128,7 @@ export interface ChapterDefinition {
   collectibles: Collectible[];
   checkpoints: Checkpoint[];
   storyBeats: StoryBeat[];
+  windZones?: WindZone[];
 }
 
 export interface RuntimeStats {

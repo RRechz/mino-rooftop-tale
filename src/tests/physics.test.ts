@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeAwningBounceVelocity,
   computeJumpVelocity,
+  computeWindEffectMultiplier,
   createCat,
   getScoreMultiplier,
   getWeightTier,
   PHYSICS,
   stepCatPhysics,
+  stepCounterweightLifts,
+  stepPlatformTimers,
 } from "../engine/physics";
-import type { Collectible, Platform, PlayerInputState } from "../engine/types";
+import type { Collectible, Platform, PlayerInputState, WindZone } from "../engine/types";
 
 const IDLE_INPUT: PlayerInputState = {
   moveX: 0,
@@ -75,5 +79,192 @@ describe("weight-based cat physics", () => {
     const heavyEv = stepCatPhysics(heavyCat, IDLE_INPUT, [skylight2], [], 1 / 20);
     expect(heavyEv.brokePlatformIds).toEqual(["frag2"]);
     expect(skylight2.broken).toBe(true);
+  });
+
+  it("supports passing coat styles (tuxedo, calico-mono, tabby, van) when creating cats", () => {
+    expect(createCat("p1", "Mino", 0, 0).coatStyle).toBe("tuxedo");
+    expect(createCat("p2", "Sora", 0, 0).coatStyle).toBe("calico-mono");
+    expect(createCat("p1", "Mino", 0, 0, 30, "tabby").coatStyle).toBe("tabby");
+    expect(createCat("p2", "Sora", 0, 0, 30, "van").coatStyle).toBe("van");
+  });
+
+  it("scales wind zone push inversely with weight so heavy cats hold their ground in storms", () => {
+    expect(computeWindEffectMultiplier(10)).toBeGreaterThan(computeWindEffectMultiplier(50));
+    expect(computeWindEffectMultiplier(50)).toBeGreaterThan(computeWindEffectMultiplier(80));
+    expect(computeWindEffectMultiplier(80)).toBeLessThan(0.15);
+
+    const roof: Platform = { id: "wind-roof", x: 0, y: 300, width: 1200, height: 100, kind: "roof" };
+    const storm: WindZone = { id: "storm-1", x: 0, y: 0, width: 1200, height: 320, forceX: 600, forceY: 0 };
+
+    const lightCat = createCat("p1", "Mino", 200, 300, 18);
+    lightCat.grounded = true;
+    const normalCat = createCat("p1", "Mino", 200, 300, 50);
+    normalCat.grounded = true;
+    const heavyCat = createCat("p1", "Mino", 200, 300, 82);
+    heavyCat.grounded = true;
+
+    for (let i = 0; i < 30; i++) {
+      stepCatPhysics(lightCat, IDLE_INPUT, [roof], [], 1 / 60, [storm]);
+      stepCatPhysics(normalCat, IDLE_INPUT, [roof], [], 1 / 60, [storm]);
+      stepCatPhysics(heavyCat, IDLE_INPUT, [roof], [], 1 / 60, [storm]);
+    }
+
+    const lightDrift = lightCat.x - 200;
+    const normalDrift = normalCat.x - 200;
+    const heavyDrift = heavyCat.x - 200;
+
+    expect(lightDrift).toBeGreaterThan(40);
+    expect(normalDrift).toBeGreaterThan(10);
+    expect(lightDrift).toBeGreaterThan(normalDrift * 1.4);
+    expect(heavyDrift).toBeCloseTo(0, 1);
+  });
+
+  it("lifts light cats in strong updraft wind zones while heavy cats stay planted", () => {
+    const roof: Platform = { id: "updraft-roof", x: 0, y: 300, width: 600, height: 100, kind: "roof" };
+    const updraft: WindZone = {
+      id: "updraft-1",
+      x: 50,
+      y: 0,
+      width: 500,
+      height: 320,
+      forceX: 0,
+      forceY: -2200,
+    };
+
+    const lightCat = createCat("p1", "Mino", 200, 300, 15);
+    lightCat.grounded = true;
+    const heavyCat = createCat("p1", "Mino", 200, 300, 82);
+    heavyCat.grounded = true;
+
+    for (let i = 0; i < 20; i++) {
+      stepCatPhysics(lightCat, IDLE_INPUT, [roof], [], 1 / 60, [updraft]);
+      stepCatPhysics(heavyCat, IDLE_INPUT, [roof], [], 1 / 60, [updraft]);
+    }
+
+    expect(lightCat.grounded).toBe(false);
+    expect(lightCat.y).toBeLessThan(280);
+    expect(heavyCat.grounded).toBe(true);
+    expect(heavyCat.y).toBe(300);
+  });
+
+  it("bounces light cats higher on awnings and gives heavy slam a super bounce", () => {
+    expect(computeAwningBounceVelocity(15, false)).toBeGreaterThan(
+      computeAwningBounceVelocity(85, false) + 250,
+    );
+    expect(computeAwningBounceVelocity(85, true)).toBeGreaterThan(
+      computeAwningBounceVelocity(85, false) + 450,
+    );
+
+    const awning1: Platform = { id: "awn1", x: 100, y: 300, width: 140, height: 22, kind: "awning" };
+    const lightCat = createCat("p1", "Mino", 170, 294, 16);
+    lightCat.vy = 240;
+    const lightEv = stepCatPhysics(lightCat, IDLE_INPUT, [awning1], [], 1 / 30);
+
+    const awning2: Platform = { id: "awn2", x: 100, y: 300, width: 140, height: 22, kind: "awning" };
+    const heavyCat = createCat("p1", "Mino", 170, 294, 86);
+    heavyCat.vy = 240;
+    const heavyEv = stepCatPhysics(heavyCat, IDLE_INPUT, [awning2], [], 1 / 30);
+
+    const awning3: Platform = { id: "awn3", x: 100, y: 300, width: 140, height: 22, kind: "awning" };
+    const slamCat = createCat("p1", "Mino", 170, 294, 86);
+    slamCat.vy = PHYSICS.slamSpeed;
+    slamCat.slamming = true;
+    const slamEv = stepCatPhysics(slamCat, { ...IDLE_INPUT, slamHeld: true }, [awning3], [], 1 / 30);
+
+    expect(lightEv.bouncedAwningId).toBe("awn1");
+    expect(lightEv.superBounced).toBe(false);
+    expect(lightCat.grounded).toBe(false);
+    expect(lightCat.vy).toBeLessThan(-700);
+
+    expect(heavyEv.bouncedAwningId).toBe("awn2");
+    expect(heavyEv.superBounced).toBe(false);
+    expect(heavyCat.vy).toBeLessThan(0);
+    expect(Math.abs(lightCat.vy)).toBeGreaterThan(Math.abs(heavyCat.vy) + 220);
+
+    expect(slamEv.bouncedAwningId).toBe("awn3");
+    expect(slamEv.superBounced).toBe(true);
+    expect(slamCat.slamming).toBe(false);
+    expect(Math.abs(slamCat.vy)).toBeGreaterThan(Math.abs(heavyCat.vy) + 450);
+    expect(awning3.bounceCompression).toBe(1);
+
+    stepPlatformTimers([awning3], 0.5);
+    expect(awning3.bounceCompression).toBe(0);
+  });
+
+  it("lowers counterweight lifts when weight meets triggerWeight (including 2-cat combined weight) and raises linked lifts proportionally", () => {
+    const liftA: Platform = {
+      id: "lift-a",
+      x: 100,
+      y: 400,
+      width: 140,
+      height: 20,
+      kind: "lift",
+      liftConfig: {
+        restY: 400,
+        loweredY: 500,
+        triggerWeight: 65,
+        linkedPlatformId: "lift-b",
+      },
+    };
+    const liftB: Platform = {
+      id: "lift-b",
+      x: 340,
+      y: 400,
+      width: 140,
+      height: 20,
+      kind: "lift",
+      liftConfig: {
+        restY: 400,
+        loweredY: 480,
+        triggerWeight: 65,
+      },
+    };
+
+    // Single light/normal cat (weight 35 < 65) does NOT trigger Lift A
+    const p1 = createCat("p1", "Mino", 150, 400, 35);
+    p1.grounded = true;
+    stepCounterweightLifts([liftA, liftB], [p1], 0.5);
+    expect(liftA.y).toBe(400);
+    expect(liftB.y).toBe(400);
+
+    // Adding a second cat on Lift A (35 + 35 = 70 >= 65) triggers Lift A to lower and Lift B to rise proportionally!
+    const p2 = createCat("p2", "Sora", 190, 400, 35);
+    p2.grounded = true;
+    const riderOnB = createCat("p2", "Partner", 400, 400, 18);
+    riderOnB.grounded = true;
+
+    // Step halfway (~0.4s at 120 px/s -> 48px down on A, 48% of 80px = 38.4px up on B)
+    stepCounterweightLifts([liftA, liftB], [p1, p2], 0.4);
+    expect(liftA.y).toBeCloseTo(448, 1);
+    expect(liftB.y).toBeCloseTo(361.6, 1);
+    expect(p1.y).toBeCloseTo(448, 1);
+    expect(p2.y).toBeCloseTo(448, 1);
+
+    // Put a rider on Lift B and continue until Lift A bottoms out at loweredY (500)
+    riderOnB.y = liftB.y;
+    for (let i = 0; i < 60; i++) {
+      stepCounterweightLifts([liftA, liftB], [p1, p2, riderOnB], 1 / 60);
+    }
+    expect(liftA.y).toBeCloseTo(500, 2);
+    expect(liftB.y).toBeCloseTo(320, 2);
+    expect(riderOnB.y).toBeCloseTo(320, 2);
+
+    // Once cats step off Lift A, both lifts return smoothly to restY
+    for (let i = 0; i < 90; i++) {
+      stepCounterweightLifts([liftA, liftB], [riderOnB], 1 / 60);
+    }
+    expect(liftA.y).toBeCloseTo(400, 2);
+    expect(liftB.y).toBeCloseTo(400, 2);
+  });
+
+  it("applies ledge corner-forgiveness when a jumping cat grazes the top lip of a roof", () => {
+    const roof: Platform = { id: "ledge-roof", x: 200, y: 300, width: 220, height: 140, kind: "roof" };
+    const cat = createCat("p1", "Mino", 184, 306, 20);
+    cat.vx = 280;
+    cat.vy = -25; // Near apex, feet 6px below roof top (within ledgeCornerForgiveness = 10px)
+
+    stepCatPhysics(cat, { ...IDLE_INPUT, moveX: 1 }, [roof], [], 1 / 30);
+    expect(cat.grounded).toBe(true);
+    expect(cat.y).toBe(300);
   });
 });
