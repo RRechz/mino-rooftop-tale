@@ -1,6 +1,6 @@
-import { generateRoomCode, type CoopCatSnapshot } from "./protocol";
+import { generateRoomCode, type CoopCatSnapshot, type CoopPacket } from "./protocol";
 
-export type { CoopCatSnapshot } from "./protocol";
+export type { CoopCatSnapshot, CoopPacket } from "./protocol";
 
 export type TransportKind = "local-sim" | "lan" | "firebase";
 
@@ -22,6 +22,8 @@ export interface MultiplayerTransport {
   joinRoom(roomCode: string): Promise<RoomSessionInfo>;
   sendSnapshot(snapshot: CoopCatSnapshot): void;
   onRemoteSnapshot(listener: (snapshot: CoopCatSnapshot) => void): void;
+  sendPacket?(packet: CoopPacket): void;
+  onPacket?(listener: (packet: CoopPacket) => void): void;
   disconnect(): void;
 }
 
@@ -32,6 +34,7 @@ export interface MultiplayerTransport {
 export class LocalSimulatedTransport implements MultiplayerTransport {
   public readonly kind: TransportKind = "local-sim";
   private listener: ((snapshot: CoopCatSnapshot) => void) | null = null;
+  private packetListener: ((packet: CoopPacket) => void) | null = null;
   private active = false;
 
   public async hostRoom(preferredCode?: string): Promise<RoomSessionInfo> {
@@ -59,18 +62,35 @@ export class LocalSimulatedTransport implements MultiplayerTransport {
   }
 
   public sendSnapshot(snapshot: CoopCatSnapshot): void {
-    if (!this.active || !this.listener) return;
+    if (!this.active) return;
     // Mirror a gentle companion cat slightly behind Player 1 for offline verification
-    this.listener({
+    const echo: CoopCatSnapshot = {
       ...snapshot,
       playerId: "p2",
       x: snapshot.x - snapshot.facing * 56,
       y: snapshot.y,
-    });
+    };
+    this.listener?.(echo);
+    this.packetListener?.({ type: "snapshot", payload: echo });
   }
 
   public onRemoteSnapshot(listener: (snapshot: CoopCatSnapshot) => void): void {
     this.listener = listener;
+  }
+
+  public sendPacket(packet: CoopPacket): void {
+    if (!this.active) return;
+    if (packet.type === "snapshot") {
+      this.sendSnapshot(packet.payload);
+      return;
+    }
+    if (packet.type === "ping") {
+      this.packetListener?.({ type: "pong", sentAt: packet.sentAt });
+    }
+  }
+
+  public onPacket(listener: (packet: CoopPacket) => void): void {
+    this.packetListener = listener;
   }
 
   public disconnect(): void {
