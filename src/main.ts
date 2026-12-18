@@ -20,7 +20,7 @@ import {
 } from "./net/transport";
 import { FirebaseCloudSaveProvider } from "./save/firebaseSave";
 import { SaveManager } from "./save/saveManager";
-import { STORY_ARC, type ChapterOverview } from "./story/chapters";
+import { getChapterById, STORY_ARC, type ChapterOverview } from "./story/chapters";
 
 interface TauriInvokeApi {
   invoke?: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -353,6 +353,7 @@ const engine = new MinoGameEngine(
   },
   {
     coatStyle: selectedCoat,
+    chapterLoader: getChapterById,
   },
 );
 

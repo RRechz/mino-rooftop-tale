@@ -451,13 +451,19 @@ body,
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.selector-pill:hover:not(:disabled) {
+.selector-pill:hover:not(:disabled):not(.is-selected) {
   border-color: var(--ink);
   background: var(--cream);
 }
 
 .selector-pill.is-selected {
   background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+
+.selector-pill.is-selected:hover:not(:disabled) {
+  background: var(--graphite);
   border-color: var(--ink);
   color: var(--cream);
 }
