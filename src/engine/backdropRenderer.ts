@@ -1,4 +1,4 @@
-import { PALETTE, paletteRgba } from "./palette";
+import { PALETTE, paletteRgba, type PaletteToken } from "./palette";
 import type { Platform } from "./types";
 
 export type ChapterBiome =
@@ -16,6 +16,10 @@ export interface BackdropRenderParams {
   vw: number;
   vh: number;
   goalX?: number;
+  /** Gently softens exterior sky/atmosphere when the scene is framed from an interior space. */
+  inInterior?: boolean;
+  /** Adjusts horizon sightlines slightly upward and enriches low street mist when at street level. */
+  streetLevel?: boolean;
 }
 
 type RoofStyle = "gable" | "stepped" | "mansard" | "dome" | "conservatory" | "spire";
@@ -63,42 +67,83 @@ interface MorningBird {
   flapSpeed: number;
 }
 
+interface IstanbulSeagull {
+  xFrac: number;
+  yFrac: number;
+  wingSpan: number;
+  speedX: number;
+  glideAmp: number;
+  glideFreq: number;
+  flapSpeed: number;
+  phase: number;
+  parallax: number;
+}
+
+interface StratifiedFogRibbonConfig {
+  baseY: number;
+  thickness: number;
+  scrollX: number;
+  time: number;
+  driftSpeed: number;
+  windShear: number;
+  k1: number;
+  k2: number;
+  k3: number;
+  s1: number;
+  s2: number;
+  s3: number;
+  ampTop: number;
+  ampBottom: number;
+  phaseOffset: number;
+  peakAlpha: number;
+  bottomAlpha?: number;
+  colorToken: PaletteToken;
+  anchorToBottom?: boolean;
+}
+
 const HILL_SPAN = 1600;
 const FAR_SPAN = 1440;
-const MID_SPAN = 1360;
+const MID_SPAN = 1480;
 const NEAR_SPAN = 1420;
+const MOSQUE_SPAN = 1860;
+const BRIDGE_SPAN = 2040;
+const GALATA_SPAN = 2120;
+const STRAIT_LANDMARK_SPAN = 1780;
 
 const FAR_BUILDINGS: readonly SkylineBuilding[] = [
-  { x: 0, width: 118, height: 220, roofStyle: "gable", seed: 13, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
-  { x: 132, width: 148, height: 295, roofStyle: "stepped", seed: 29, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 4 },
-  { x: 294, width: 108, height: 195, roofStyle: "mansard", seed: 43, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 2 },
-  { x: 416, width: 172, height: 332, roofStyle: "spire", seed: 59, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 5 },
-  { x: 604, width: 134, height: 245, roofStyle: "dome", seed: 71, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
-  { x: 754, width: 158, height: 304, roofStyle: "conservatory", seed: 83, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 4 },
-  { x: 928, width: 116, height: 205, roofStyle: "gable", seed: 97, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
-  { x: 1060, width: 176, height: 278, roofStyle: "stepped", seed: 109, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
-  { x: 1252, width: 152, height: 242, roofStyle: "mansard", seed: 127, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 3 },
+  { x: 0, width: 118, height: 142, roofStyle: "gable", seed: 13, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
+  { x: 132, width: 148, height: 184, roofStyle: "stepped", seed: 29, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 4 },
+  { x: 294, width: 108, height: 126, roofStyle: "mansard", seed: 43, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 2 },
+  { x: 416, width: 172, height: 204, roofStyle: "spire", seed: 59, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 4 },
+  { x: 604, width: 134, height: 158, roofStyle: "dome", seed: 71, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
+  { x: 754, width: 158, height: 190, roofStyle: "conservatory", seed: 83, hasChimney: false, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 4 },
+  { x: 928, width: 116, height: 132, roofStyle: "gable", seed: 97, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
+  { x: 1060, width: 176, height: 174, roofStyle: "stepped", seed: 109, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
+  { x: 1252, width: 152, height: 150, roofStyle: "mansard", seed: 127, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 3 },
 ];
 
+// Curated with scenic Bosphorus sightline terraces so the strait, Maiden's Tower,
+// ferry, and Galata Tower breathe harmoniously between European-side rooftops.
 const MID_BUILDINGS: readonly SkylineBuilding[] = [
-  { x: 0, width: 154, height: 224, roofStyle: "gable", seed: 137, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
-  { x: 178, width: 124, height: 276, roofStyle: "stepped", seed: 149, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 2, windowRows: 5 },
-  { x: 326, width: 174, height: 196, roofStyle: "dome", seed: 163, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 4, windowRows: 3 },
-  { x: 524, width: 142, height: 292, roofStyle: "spire", seed: 179, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 5 },
-  { x: 690, width: 164, height: 234, roofStyle: "conservatory", seed: 191, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
-  { x: 878, width: 128, height: 262, roofStyle: "mansard", seed: 211, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 4 },
-  { x: 1030, width: 158, height: 210, roofStyle: "gable", seed: 223, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 3, windowRows: 3 },
-  { x: 1208, width: 130, height: 246, roofStyle: "stepped", seed: 239, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 4 },
+  { x: 0, width: 148, height: 210, roofStyle: "gable", seed: 137, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
+  { x: 170, width: 120, height: 248, roofStyle: "stepped", seed: 149, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 2, windowRows: 5 },
+  { x: 314, width: 162, height: 148, roofStyle: "dome", seed: 163, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 4, windowRows: 2 },
+  // Scenic Bosphorus strait sightline gap between x=476 and x=612
+  { x: 612, width: 138, height: 256, roofStyle: "spire", seed: 179, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 3, windowRows: 5 },
+  { x: 774, width: 156, height: 204, roofStyle: "conservatory", seed: 191, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 4 },
+  { x: 954, width: 124, height: 236, roofStyle: "mansard", seed: 211, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 4 },
+  { x: 1102, width: 150, height: 154, roofStyle: "gable", seed: 223, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 3, windowRows: 2 },
+  { x: 1280, width: 132, height: 224, roofStyle: "stepped", seed: 239, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 4 },
 ];
 
 const NEAR_BUILDINGS: readonly SkylineBuilding[] = [
-  { x: 14, width: 138, height: 134, roofStyle: "gable", seed: 251, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
-  { x: 204, width: 108, height: 166, roofStyle: "stepped", seed: 263, hasChimney: false, hasWaterTower: true, hasAntenna: true, windowCols: 2, windowRows: 3 },
-  { x: 372, width: 158, height: 122, roofStyle: "conservatory", seed: 277, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
-  { x: 584, width: 124, height: 172, roofStyle: "dome", seed: 293, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
-  { x: 766, width: 146, height: 130, roofStyle: "mansard", seed: 307, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 3, windowRows: 2 },
-  { x: 966, width: 118, height: 156, roofStyle: "spire", seed: 317, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 3 },
-  { x: 1142, width: 162, height: 126, roofStyle: "gable", seed: 331, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
+  { x: 14, width: 138, height: 128, roofStyle: "gable", seed: 251, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
+  { x: 204, width: 108, height: 156, roofStyle: "stepped", seed: 263, hasChimney: false, hasWaterTower: true, hasAntenna: true, windowCols: 2, windowRows: 3 },
+  { x: 372, width: 158, height: 114, roofStyle: "conservatory", seed: 277, hasChimney: false, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
+  { x: 584, width: 124, height: 160, roofStyle: "dome", seed: 293, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 2, windowRows: 3 },
+  { x: 766, width: 146, height: 124, roofStyle: "mansard", seed: 307, hasChimney: false, hasWaterTower: true, hasAntenna: false, windowCols: 3, windowRows: 2 },
+  { x: 966, width: 118, height: 148, roofStyle: "spire", seed: 317, hasChimney: true, hasWaterTower: false, hasAntenna: true, windowCols: 2, windowRows: 3 },
+  { x: 1142, width: 162, height: 118, roofStyle: "gable", seed: 331, hasChimney: true, hasWaterTower: false, hasAntenna: false, windowCols: 3, windowRows: 2 },
 ];
 
 const FLOATING_MOTES: readonly FloatingMote[] = Array.from({ length: 34 }, (_, i) => {
@@ -154,6 +199,16 @@ const MORNING_BIRDS: readonly MorningBird[] = [
   { offsetX: -22, offsetY: -12, wingSpan: 9.2, flapPhase: 2.3, flapSpeed: 4.6 },
   { offsetX: -48, offsetY: -22, wingSpan: 8.0, flapPhase: 3.1, flapSpeed: 4.5 },
   { offsetX: -72, offsetY: -31, wingSpan: 7.2, flapPhase: 3.9, flapSpeed: 4.8 },
+];
+
+const ISTANBUL_SEAGULLS: readonly IstanbulSeagull[] = [
+  { xFrac: 0.14, yFrac: 0.24, wingSpan: 14, speedX: 16, glideAmp: 7, glideFreq: 0.55, flapSpeed: 2.8, phase: 0.2, parallax: 0.09 },
+  { xFrac: 0.22, yFrac: 0.29, wingSpan: 11.5, speedX: 13.5, glideAmp: 5.5, glideFreq: 0.62, flapSpeed: 3.1, phase: 1.4, parallax: 0.08 },
+  { xFrac: 0.44, yFrac: 0.21, wingSpan: 13, speedX: 15, glideAmp: 6.5, glideFreq: 0.48, flapSpeed: 2.6, phase: 2.7, parallax: 0.1 },
+  { xFrac: 0.56, yFrac: 0.34, wingSpan: 10.5, speedX: 12, glideAmp: 5, glideFreq: 0.7, flapSpeed: 3.3, phase: 3.9, parallax: 0.11 },
+  { xFrac: 0.72, yFrac: 0.27, wingSpan: 12.5, speedX: 14.5, glideAmp: 6, glideFreq: 0.52, flapSpeed: 2.9, phase: 4.8, parallax: 0.09 },
+  { xFrac: 0.85, yFrac: 0.32, wingSpan: 9.8, speedX: 11.5, glideAmp: 4.5, glideFreq: 0.66, flapSpeed: 3.4, phase: 5.6, parallax: 0.08 },
+  { xFrac: 0.35, yFrac: 0.38, wingSpan: 9.2, speedX: 10.5, glideAmp: 4, glideFreq: 0.58, flapSpeed: 3.0, phase: 0.9, parallax: 0.12 },
 ];
 
 function fract(v: number): number {
@@ -222,19 +277,33 @@ export class BackdropRenderer {
     }
 
     const cameraX = safeFinite(params.cameraX, 0);
-    const cameraY = safeFinite(params.cameraY, 0);
+    const rawCameraY = safeFinite(params.cameraY, 0);
+    const streetLift = params.streetLevel ? vh * 0.045 : 0;
+    const cameraY = rawCameraY - streetLift;
     const time = safeFinite(params.time, 0);
     const biome = resolveChapterBiome(params.chapterId);
+    const inInterior = Boolean(params.inInterior);
+    const streetLevel = Boolean(params.streetLevel);
+    const waterY = vh * 0.62 - cameraY * 0.045;
 
     ctx.save();
     try {
-      // 1. Sky canvas, celestial landmarks, clouds, and Distant Home Attic Beacon
+      // 1. Sky canvas, celestial landmarks, stratified clouds & Distant Home Attic Beacon
       this.drawSkyAndCelestials(ctx, biome, cameraX, time, vw, vh, params.goalX);
 
-      // 2. Depth Layer 0: Far misty hills / terraced spires (0.08x)
-      this.drawFarMistyHills(ctx, biome, cameraX * 0.08, cameraY * 0.03, time, vw, vh);
+      // 2. Gliding Istanbul Seagulls (Martılar) drifting calmly over the distant skyline & strait
+      this.drawIstanbulSeagulls(ctx, biome, cameraX, time, vw, vh);
 
-      // 3. Depth Layer 1: Far architectural skyline (0.15x, PALETTE.mist)
+      // 3. Depth Layer 0: Far misty Bosphorus & Golden Horn hills (0.08x)
+      this.drawFarMistyHills(ctx, biome, cameraX * 0.08, cameraY * 0.03, time, vw, vh, waterY);
+
+      // 4. Historic Peninsula Mosques (Tarihi Yarımada Camileri) crowning the distant ridges
+      this.drawHistoricPeninsulaMosques(ctx, biome, cameraX, time, vw, waterY);
+
+      // 5. Boğaziçi Köprüsü (Bosphorus Suspension Bridge) spanning the misty strait
+      this.drawBosphorusBridge(ctx, biome, cameraX, time, vw, vh, waterY);
+
+      // 6. Depth Layer 1: Far shoreline skyline (0.15x, PALETTE.mist) sitting behind the strait
       this.drawSkylineLayer(
         ctx,
         FAR_BUILDINGS,
@@ -246,12 +315,22 @@ export class BackdropRenderer {
         vw,
         vh,
         FAR_SPAN,
+        waterY + 10,
       );
 
-      // Soft horizon mist veil separating Far and Mid layers
-      this.drawAtmosphericVeil(ctx, biome, vw, vh, 0.56, 0.88);
+      // 7. Fog Depth Sheet 1: Far valley & shoreline stratified marine fog (zero circular blobs)
+      this.drawFarValleyFog(ctx, biome, cameraX, time, vw, vh, waterY);
 
-      // 4. Depth Layer 2: Mid architectural skyline (0.32x, PALETTE.taupe)
+      // 8. Bosphorus Strait Water Sheen + Kız Kulesi (Maiden's Tower) + Şehir Hatları Vapur
+      this.drawBosphorusStraitVista(ctx, biome, cameraX, time, vw, vh, waterY);
+
+      // 9. Galata Kulesi (Galata Tower) rising gracefully above Beyoğlu rooftops
+      this.drawGalataTower(ctx, biome, cameraX, cameraY, time, vw, vh);
+
+      // Soft atmospheric horizon veil separating Far strait & Mid skyline
+      this.drawAtmosphericVeil(ctx, biome, vw, vh, 0.56, 0.86);
+
+      // 10. Depth Layer 2: Mid architectural skyline (0.32x, PALETTE.taupe)
       this.drawSkylineLayer(
         ctx,
         MID_BUILDINGS,
@@ -265,10 +344,10 @@ export class BackdropRenderer {
         MID_SPAN,
       );
 
-      // 5. Biome-specific mid-ground living atmosphere (steam plumes, fog ribbons, background rain)
-      this.drawMidBiomeAtmosphere(ctx, biome, cameraX, time, vw, vh);
+      // 11. Fog Depth Sheet 2: Mid drifting stratified fog ribbons & vertical wavy alley steam
+      this.drawMidBiomeAtmosphere(ctx, biome, cameraX, time, vw, vh, streetLevel);
 
-      // 6. Depth Layer 3: Near-BG architectural silhouettes (0.52x, PALETTE.slate at subtle alpha)
+      // 12. Depth Layer 3: Near-BG architectural silhouettes (0.52x, PALETTE.slate at subtle alpha)
       this.drawSkylineLayer(
         ctx,
         NEAR_BUILDINGS,
@@ -282,8 +361,14 @@ export class BackdropRenderer {
         NEAR_SPAN,
       );
 
-      // 7. Drifting atmospheric dust / botanical pollen motes
+      // 13. Drifting atmospheric dust / botanical pollen motes
       this.drawFloatingMotes(ctx, biome, cameraX, time, vw, vh);
+
+      // 14. Interior awareness: softly calm exterior brightness when viewed from indoors
+      if (inInterior) {
+        ctx.fillStyle = paletteRgba("graphite", 0.16);
+        ctx.fillRect(0, 0, vw, vh);
+      }
     } finally {
       ctx.restore();
     }
@@ -299,21 +384,44 @@ export class BackdropRenderer {
     const cameraX = safeFinite(params.cameraX, 0);
     const time = safeFinite(params.time, 0);
     const biome = resolveChapterBiome(params.chapterId);
+    const inInterior = Boolean(params.inInterior);
+    const streetLevel = Boolean(params.streetLevel);
 
     ctx.save();
     try {
-      // 1. Rising abyss mist along the bottom of the screen
-      this.drawAbyssMist(ctx, biome, cameraX, time, vw, vh);
+      // 1. Fog Depth Sheet 3: Rising stratified abyss mist along bottom (zero circles/ellipses!)
+      this.drawAbyssMist(ctx, biome, cameraX, time, vw, vh, inInterior ? 0.45 : streetLevel ? 1.12 : 1.0);
 
-      // 2. Biome-specific foreground atmosphere overlay
-      if (biome === "antenna-ridge") {
-        this.drawRainStreaks(ctx, FG_RAIN_STREAKS, cameraX * 0.85, time, vw, vh, PALETTE.graphite, 1.0);
-      } else if (biome === "warm-window") {
-        this.drawDawnLightRays(ctx, time, vw, vh);
-      } else if (biome === "rain-market") {
-        this.drawCoastalForegroundMist(ctx, cameraX, time, vw, vh);
-      } else if (biome === "glass-greenhouse") {
-        this.drawGreenhouseForegroundPollen(ctx, cameraX, time, vw, vh);
+      // 2. Biome-specific foreground atmosphere overlay (softened/suppressed when indoors)
+      if (!inInterior) {
+        if (biome === "antenna-ridge") {
+          this.drawRainStreaks(ctx, FG_RAIN_STREAKS, cameraX * 0.85, time, vw, vh, PALETTE.graphite, 1.0);
+          this.drawStratifiedFogRibbon(ctx, vw, vh, {
+            baseY: vh * 0.8,
+            thickness: vh * 0.13,
+            scrollX: cameraX * 0.78,
+            time,
+            driftSpeed: 38,
+            windShear: 0.34,
+            k1: 0.0046,
+            k2: 0.0112,
+            k3: 0.021,
+            s1: 0.9,
+            s2: 1.5,
+            s3: 0.7,
+            ampTop: 14,
+            ampBottom: 9,
+            phaseOffset: 4.1,
+            peakAlpha: 0.14,
+            colorToken: "mist",
+          });
+        } else if (biome === "warm-window") {
+          this.drawDawnLightRays(ctx, time, vw, vh);
+        } else if (biome === "rain-market") {
+          this.drawCoastalForegroundMist(ctx, cameraX, time, vw, vh);
+        } else if (biome === "glass-greenhouse") {
+          this.drawGreenhouseForegroundPollen(ctx, cameraX, time, vw, vh);
+        }
       }
 
       // 3. Cached subtle warm paper-grain texture
@@ -332,8 +440,9 @@ export class BackdropRenderer {
       const innerR = Math.min(vw, vh) * 0.36;
       const outerR = Math.hypot(cx, cy);
       if (outerR > innerR && typeof ctx.createRadialGradient === "function") {
-        const vignetteAlpha =
+        const baseVignette =
           biome === "antenna-ridge" ? 0.16 : biome === "warm-window" ? 0.06 : 0.1;
+        const vignetteAlpha = inInterior ? baseVignette + 0.06 : baseVignette;
         const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
         grad.addColorStop(0, paletteRgba("graphite", 0));
         grad.addColorStop(0.75, paletteRgba("graphite", vignetteAlpha * 0.35));
@@ -392,6 +501,119 @@ export class BackdropRenderer {
     } finally {
       ctx.restore();
     }
+  }
+
+  // =========================================================================
+  // REALISTIC STRATIFIED DRIFTING FOG ENGINE (ZERO CIRCULAR/ELLIPTICAL BLOBS)
+  // =========================================================================
+
+  /**
+   * Renders a smooth, organic, multi-frequency undulating horizontal fog/mist/cloud ribbon
+   * filled with a soft vertical linear gradient (transparent top -> gentle misty core ->
+   * transparent or soft bottom). Never uses arc() or ellipse().
+   */
+  private drawStratifiedFogRibbon(
+    ctx: CanvasRenderingContext2D,
+    vw: number,
+    vh: number,
+    cfg: StratifiedFogRibbonConfig,
+  ): void {
+    const step = Math.max(24, Math.min(48, vw / 28));
+    const samples = Math.max(4, Math.ceil((vw + step * 2) / step) + 1);
+    const startX = -step;
+
+    const topXs: number[] = new Array(samples);
+    const topYs: number[] = new Array(samples);
+    const botYs: number[] = cfg.anchorToBottom ? [] : new Array(samples);
+
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+
+    const driftTop = cfg.time * cfg.driftSpeed;
+    const driftBot = cfg.time * cfg.driftSpeed * (1 - cfg.windShear);
+    const halfThick = cfg.thickness * 0.5;
+
+    for (let i = 0; i < samples; i++) {
+      const x = startX + i * step;
+      const wxTop = x + cfg.scrollX - driftTop;
+      const waveTop =
+        Math.sin(wxTop * cfg.k1 + cfg.time * cfg.s1 + cfg.phaseOffset) +
+        0.5 * Math.sin(wxTop * cfg.k2 - cfg.time * cfg.s2 + cfg.phaseOffset * 1.7) +
+        0.25 * Math.cos(wxTop * cfg.k3 + cfg.time * cfg.s3 + cfg.phaseOffset * 0.6);
+
+      const ty = cfg.baseY - halfThick + waveTop * cfg.ampTop;
+      topXs[i] = x;
+      topYs[i] = ty;
+      if (ty < minY) minY = ty;
+
+      if (!cfg.anchorToBottom) {
+        const wxBot = x + cfg.scrollX - driftBot;
+        const waveBot =
+          Math.sin(wxBot * cfg.k1 * 1.07 - cfg.time * cfg.s1 * 0.85 + cfg.phaseOffset + 1.9) +
+          0.5 * Math.sin(wxBot * cfg.k2 * 0.92 + cfg.time * cfg.s2 * 1.1 + cfg.phaseOffset * 0.8) +
+          0.25 * Math.cos(wxBot * cfg.k3 * 1.15 - cfg.time * cfg.s3 * 0.9 + cfg.phaseOffset * 2.1);
+        const by = Math.max(ty + 6, cfg.baseY + halfThick + waveBot * cfg.ampBottom);
+        botYs[i] = by;
+        if (by > maxY) maxY = by;
+      }
+    }
+
+    if (cfg.anchorToBottom) {
+      maxY = vh;
+    }
+
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY) || maxY <= minY) {
+      maxY = minY + Math.max(12, cfg.thickness);
+    }
+
+    // Subtle organic breathing modulation
+    const breath = 0.88 + 0.12 * Math.sin(cfg.time * 0.42 + cfg.phaseOffset);
+    const coreAlpha = Math.max(0, Math.min(1, cfg.peakAlpha * breath));
+
+    if (typeof ctx.createLinearGradient === "function") {
+      const grad = ctx.createLinearGradient(0, minY, 0, maxY);
+      if (cfg.anchorToBottom) {
+        const bottomAlpha = Math.max(0, Math.min(1, cfg.bottomAlpha ?? coreAlpha * 1.05));
+        grad.addColorStop(0, paletteRgba(cfg.colorToken, 0));
+        grad.addColorStop(0.32, paletteRgba(cfg.colorToken, coreAlpha * 0.52));
+        grad.addColorStop(0.7, paletteRgba(cfg.colorToken, coreAlpha * 0.88));
+        grad.addColorStop(1, paletteRgba(cfg.colorToken, bottomAlpha));
+      } else {
+        const bottomAlpha = Math.max(0, Math.min(1, cfg.bottomAlpha ?? 0));
+        grad.addColorStop(0, paletteRgba(cfg.colorToken, 0));
+        grad.addColorStop(0.36, paletteRgba(cfg.colorToken, coreAlpha * 0.78));
+        grad.addColorStop(0.56, paletteRgba(cfg.colorToken, coreAlpha));
+        grad.addColorStop(0.84, paletteRgba(cfg.colorToken, coreAlpha * 0.42));
+        grad.addColorStop(1, paletteRgba(cfg.colorToken, bottomAlpha));
+      }
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = paletteRgba(cfg.colorToken, coreAlpha * 0.55);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(topXs[0], topYs[0]);
+    for (let i = 1; i < samples - 1; i++) {
+      const midX = (topXs[i] + topXs[i + 1]) * 0.5;
+      const midY = (topYs[i] + topYs[i + 1]) * 0.5;
+      ctx.quadraticCurveTo(topXs[i], topYs[i], midX, midY);
+    }
+    ctx.lineTo(topXs[samples - 1], topYs[samples - 1]);
+
+    if (cfg.anchorToBottom) {
+      ctx.lineTo(topXs[samples - 1], vh + 4);
+      ctx.lineTo(topXs[0], vh + 4);
+    } else {
+      ctx.lineTo(topXs[samples - 1], botYs[samples - 1]);
+      for (let i = samples - 2; i >= 1; i--) {
+        const midX = (topXs[i] + topXs[i - 1]) * 0.5;
+        const midY = (botYs[i] + botYs[i - 1]) * 0.5;
+        ctx.quadraticCurveTo(topXs[i], botYs[i], midX, midY);
+      }
+      ctx.lineTo(topXs[0], botYs[0]);
+    }
+    ctx.closePath();
+    ctx.fill();
   }
 
   // =========================================================================
@@ -486,8 +708,8 @@ export class BackdropRenderer {
     ctx.arc(moonX - moonR * 0.26, moonY - moonR * 0.12, moonR * 0.78, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft drifting twilight mist clouds
-    this.drawCloudStrata(ctx, cameraX * 0.03, time * 5, vw, vh, 5, paletteRgba("mist", 0.78), 0.14, 0.36);
+    // Soft drifting stratified twilight cloud ribbons (zero ellipses)
+    this.drawCloudStrata(ctx, cameraX * 0.03, time, vw, vh, 3, "mist", 0.56, 0.14, 0.34);
   }
 
   private drawCoastalMoonAndFog(
@@ -512,8 +734,8 @@ export class BackdropRenderer {
     ctx.arc(moonX, moonY, moonR * 1.65, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Layered coastal overcast cloud strata
-    this.drawCloudStrata(ctx, cameraX * 0.045, time * 8, vw, vh, 6, paletteRgba("taupe", 0.24), 0.12, 0.38);
+    // Layered coastal overcast cloud strata (zero ellipses)
+    this.drawCloudStrata(ctx, cameraX * 0.045, time, vw, vh, 4, "taupe", 0.22, 0.12, 0.38);
   }
 
   private drawGreenhouseSunArcs(
@@ -553,7 +775,7 @@ export class BackdropRenderer {
     ctx.arc(sunX, sunY, sunR * 0.78, 0, Math.PI * 2);
     ctx.fill();
 
-    this.drawCloudStrata(ctx, cameraX * 0.025, time * 4, vw, vh, 4, paletteRgba("mist", 0.65), 0.16, 0.34);
+    this.drawCloudStrata(ctx, cameraX * 0.025, time, vw, vh, 3, "mist", 0.48, 0.15, 0.33);
   }
 
   private drawStormCloudBands(
@@ -571,21 +793,28 @@ export class BackdropRenderer {
       ctx.fillRect(0, 0, vw, vh * 0.55);
     }
 
-    // Layered brooding storm cloud bands
-    const bandCount = 5;
+    // Layered brooding stratified storm cloud sheets (completely organic, zero ellipses)
+    const bandCount = 4;
     for (let i = 0; i < bandCount; i++) {
-      const y = vh * (0.08 + i * 0.075);
-      const bandH = 26 + (i % 3) * 14;
-      const drift = wrapMod(cameraX * (0.04 + i * 0.015) + time * (16 + i * 6), vw + 380);
-      ctx.fillStyle = i % 2 === 0 ? paletteRgba("slate", 0.16) : paletteRgba("taupe", 0.32);
-
-      for (let k = -1; k <= 2; k++) {
-        const bx = k * (vw * 0.52) - (drift % (vw * 0.52));
-        const bw = 220 + ((i * 67 + k * 41) & 127);
-        ctx.beginPath();
-        ctx.ellipse(bx, y, bw * 0.55, bandH * 0.52, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      this.drawStratifiedFogRibbon(ctx, vw, vh, {
+        baseY: vh * (0.09 + i * 0.085),
+        thickness: 34 + (i % 2) * 18,
+        scrollX: cameraX * (0.04 + i * 0.015),
+        time,
+        driftSpeed: 18 + i * 7,
+        windShear: 0.28 + i * 0.05,
+        k1: 0.0036 + i * 0.0007,
+        k2: 0.0088 + i * 0.0011,
+        k3: 0.017 + i * 0.002,
+        s1: 0.45 + i * 0.12,
+        s2: 0.8 + i * 0.16,
+        s3: 0.55,
+        ampTop: 10 + i * 2.5,
+        ampBottom: 12 + (i % 2) * 4,
+        phaseOffset: i * 1.9 + 0.4,
+        peakAlpha: i % 2 === 0 ? 0.2 : 0.32,
+        colorToken: i % 2 === 0 ? "slate" : "taupe",
+      });
     }
   }
 
@@ -619,8 +848,8 @@ export class BackdropRenderer {
       ctx.stroke();
     }
 
-    // Calm horizontal morning cloud strata
-    this.drawCloudStrata(ctx, cameraX * 0.02, time * 3.5, vw, vh, 5, paletteRgba("mist", 0.6), 0.14, 0.4);
+    // Calm horizontal morning cloud strata (zero ellipses)
+    this.drawCloudStrata(ctx, cameraX * 0.02, time, vw, vh, 3, "mist", 0.48, 0.13, 0.36);
 
     // Small silhouettes of morning birds gliding gracefully in V-formation
     const flockSpan = vw + 320;
@@ -646,30 +875,37 @@ export class BackdropRenderer {
   private drawCloudStrata(
     ctx: CanvasRenderingContext2D,
     scrollX: number,
-    drift: number,
+    time: number,
     vw: number,
     vh: number,
     count: number,
-    color: string,
+    colorToken: PaletteToken,
+    peakAlpha: number,
     minYFrac: number,
     maxYFrac: number,
   ): void {
-    ctx.fillStyle = color;
-    const span = vw + 340;
     for (let i = 0; i < count; i++) {
-      const t = count > 1 ? i / (count - 1) : 0.5;
-      const cy = vh * (minYFrac + t * (maxYFrac - minYFrac));
-      const cw = 130 + (i % 3) * 58;
-      const ch = 12 + (i % 2) * 7;
-      const cx = wrapMod(i * 270 - scrollX - drift * (0.7 + (i % 3) * 0.25), span) - 170;
-
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, cw * 0.5, ch * 0.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.ellipse(cx + cw * 0.26, cy - ch * 0.35, cw * 0.3, ch * 0.45, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const frac = count > 1 ? i / (count - 1) : 0.5;
+      const baseY = vh * (minYFrac + frac * (maxYFrac - minYFrac));
+      this.drawStratifiedFogRibbon(ctx, vw, vh, {
+        baseY,
+        thickness: 22 + (i % 2) * 14,
+        scrollX: scrollX * (0.8 + i * 0.2),
+        time,
+        driftSpeed: 6 + i * 2.8,
+        windShear: 0.2 + i * 0.04,
+        k1: 0.0028 + i * 0.0005,
+        k2: 0.0072 + i * 0.001,
+        k3: 0.0145,
+        s1: 0.22 + i * 0.06,
+        s2: 0.41 + i * 0.09,
+        s3: 0.3,
+        ampTop: 7 + (i % 2) * 3,
+        ampBottom: 5 + (i % 2) * 2.5,
+        phaseOffset: i * 2.35 + 0.7,
+        peakAlpha: peakAlpha * (1 - frac * 0.18),
+        colorToken,
+      });
     }
   }
 
@@ -688,10 +924,10 @@ export class BackdropRenderer {
         ? Math.max(0, Math.min(1, cameraX / goalX))
         : 0.25;
     const beaconX = vw * (0.88 - progress * 0.08);
-    const horizonY = vh * 0.68;
-    const spireH = Math.min(vh * 0.34, 210) * (biome === "warm-window" ? 1.12 : 1.0);
+    const horizonY = vh * 0.64;
+    const spireH = Math.min(vh * 0.32, 198) * (biome === "warm-window" ? 1.12 : 1.0);
     const spireTopY = horizonY - spireH;
-    const spireW = 36;
+    const spireW = 34;
 
     // Distant spire silhouette
     ctx.fillStyle = biome === "antenna-ridge" ? paletteRgba("slate", 0.52) : paletteRgba("taupe", 0.72);
@@ -752,7 +988,902 @@ export class BackdropRenderer {
   }
 
   // =========================================================================
-  // LAYER 0: FAR MISTY HILLS / SPIRES (0.08x)
+  // ISTANBUL SCENIC LANDMARKS IN PARALLAX (6-COLOR WARM MONOCHROME)
+  // =========================================================================
+
+  /**
+   * Minimal V-wing Istanbul Seagulls (Martılar) gliding serenely above the Bosphorus & rooftops.
+   */
+  private drawIstanbulSeagulls(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    time: number,
+    vw: number,
+    vh: number,
+  ): void {
+    const spanX = vw + 260;
+    const windBoost = biome === "antenna-ridge" ? 1.8 : biome === "rain-market" ? 1.25 : 1.0;
+    const gullColor =
+      biome === "antenna-ridge"
+        ? paletteRgba("graphite", 0.48)
+        : biome === "warm-window"
+          ? paletteRgba("slate", 0.5)
+          : paletteRgba("slate", 0.42);
+
+    ctx.strokeStyle = gullColor;
+    ctx.lineCap = "round";
+
+    for (const gull of ISTANBUL_SEAGULLS) {
+      const gx =
+        wrapMod(gull.xFrac * spanX + time * gull.speedX * windBoost - cameraX * gull.parallax, spanX) - 130;
+      const gy =
+        gull.yFrac * vh +
+        Math.sin(time * gull.glideFreq + gull.phase) * gull.glideAmp +
+        Math.cos(time * 0.35 + gull.phase) * 3;
+      const flapCycle = Math.sin(time * gull.flapSpeed + gull.phase);
+      // Graceful soaring pause at top of wingbeat like real Bosphorus gulls
+      const wingLift = flapCycle > 0.25 ? -2.2 - flapCycle * 2.1 : flapCycle * 3.4;
+      const hw = gull.wingSpan * 0.5;
+
+      ctx.lineWidth = gull.wingSpan > 11.5 ? 1.45 : 1.15;
+      ctx.beginPath();
+      ctx.moveTo(gx - hw, gy + wingLift);
+      ctx.quadraticCurveTo(gx - hw * 0.45, gy - 3.6, gx, gy);
+      ctx.quadraticCurveTo(gx + hw * 0.45, gy - 3.6, gx + hw, gy + wingLift);
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Historic Peninsula Mosques (Tarihi Yarımada Camileri):
+   * Cascading main dome + flanking half-domes + slender pencil-thin minarets with şerefe balconies
+   * silhouetted gracefully on the distant Golden Horn / Bosphorus hills.
+   */
+  private drawHistoricPeninsulaMosques(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    time: number,
+    vw: number,
+    waterY: number,
+  ): void {
+    // Prominent in silent-rooftops, warm-window, and glass-greenhouse; soft far silhouette in rain-market
+    if (biome === "antenna-ridge") {
+      return;
+    }
+
+    const scrollX = cameraX * 0.1;
+    const baseY = waterY - 22;
+    const alpha =
+      biome === "rain-market"
+        ? 0.44
+        : biome === "glass-greenhouse"
+          ? 0.58
+          : biome === "warm-window"
+            ? 0.72
+            : 0.66;
+    const fillColor = paletteRgba("taupe", alpha);
+    const rimColor = biome === "warm-window" ? paletteRgba("cream", 0.45) : paletteRgba("mist", 0.26);
+
+    const startTile = Math.floor((scrollX - 320) / MOSQUE_SPAN);
+    const endTile = Math.ceil((scrollX + vw + 320) / MOSQUE_SPAN);
+
+    for (let tile = startTile; tile <= endTile; tile++) {
+      const originX = tile * MOSQUE_SPAN - scrollX;
+
+      // Primary Imperial Mosque Complex (Süleymaniye / Sultanahmet silhouette)
+      const mx = originX + 520;
+      if (mx > -260 && mx < vw + 260) {
+        this.drawImperialMosqueSilhouette(ctx, mx, baseY, 1.0, fillColor, rimColor, biome, time);
+      }
+
+      // Secondary Hillside Mosque along the Golden Horn ridge
+      const mx2 = originX + 1320;
+      if (mx2 > -220 && mx2 < vw + 220) {
+        this.drawImperialMosqueSilhouette(ctx, mx2, baseY + 12, 0.72, fillColor, rimColor, biome, time + 1.7);
+      }
+    }
+  }
+
+  private drawImperialMosqueSilhouette(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    baseY: number,
+    scale: number,
+    fillColor: string,
+    rimColor: string,
+    biome: ChapterBiome,
+    time: number,
+  ): void {
+    const mainR = 36 * scale;
+    const halfR = 22 * scale;
+    const sideR = 13 * scale;
+    const plinthW = 134 * scale;
+    const plinthH = 26 * scale;
+    const drumH = 11 * scale;
+    const domeBaseY = baseY - plinthH - drumH;
+
+    ctx.fillStyle = fillColor;
+
+    // Terraced stone foundation & sanctuary walls
+    ctx.fillRect(cx - plinthW * 0.5, baseY - plinthH, plinthW, plinthH + 34);
+    // Raised central drum collar beneath the great dome
+    ctx.fillRect(cx - mainR * 0.96, domeBaseY, mainR * 1.92, drumH + 2);
+
+    // Outer flanking side domes
+    ctx.beginPath();
+    ctx.arc(cx - mainR - halfR * 0.95, baseY - plinthH + 2, sideR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx + mainR + halfR * 0.95, baseY - plinthH + 2, sideR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cascading flanking half-domes stepping down from the central dome
+    ctx.beginPath();
+    ctx.arc(cx - mainR * 0.92, domeBaseY + 6 * scale, halfR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx + mainR * 0.92, domeBaseY + 6 * scale, halfR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Grand central hemispherical Ottoman dome
+    ctx.beginPath();
+    ctx.arc(cx, domeBaseY + 1, mainR, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Delicate dawn/moonlight rim arc along dome crest
+    ctx.strokeStyle = rimColor;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(cx, domeBaseY + 1, mainR, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
+    // Main dome alem finial needle
+    ctx.strokeStyle = fillColor;
+    ctx.lineWidth = Math.max(1.1, 1.5 * scale);
+    ctx.beginPath();
+    ctx.moveTo(cx, domeBaseY - mainR);
+    ctx.lineTo(cx, domeBaseY - mainR - 13 * scale);
+    ctx.stroke();
+
+    // Tiny glowing clerestory drum window pinpricks
+    if (biome === "silent-rooftops" || biome === "warm-window" || biome === "rain-market") {
+      const shimmer = 0.5 + Math.sin(time * 0.7 + cx * 0.01) * 0.12;
+      ctx.fillStyle = paletteRgba("cream", shimmer * 0.65);
+      for (let w = -2; w <= 2; w++) {
+        ctx.fillRect(cx + w * 11 * scale - 1.5 * scale, domeBaseY + 3 * scale, 3 * scale, 4.5 * scale);
+      }
+    }
+
+    // Slender pencil-thin Ottoman minarets with şerefe (balconies)
+    const minarets: ReadonlyArray<{ dx: number; h: number; balconies: number }> =
+      scale >= 0.9
+        ? [
+            { dx: -plinthW * 0.56, h: 90 * scale, balconies: 2 },
+            { dx: -plinthW * 0.36, h: 112 * scale, balconies: 3 },
+            { dx: plinthW * 0.36, h: 112 * scale, balconies: 3 },
+            { dx: plinthW * 0.56, h: 90 * scale, balconies: 2 },
+          ]
+        : [
+            { dx: -plinthW * 0.48, h: 96 * scale, balconies: 2 },
+            { dx: plinthW * 0.48, h: 96 * scale, balconies: 2 },
+          ];
+
+    for (const m of minarets) {
+      const mx = cx + m.dx;
+      const topY = baseY - plinthH - m.h;
+      const baseHalf = 2.4 * scale;
+      const topHalf = 1.45 * scale;
+      const capH = 16 * scale;
+
+      ctx.fillStyle = fillColor;
+      // Tapered pencil shaft
+      ctx.beginPath();
+      ctx.moveTo(mx - baseHalf, baseY + 12);
+      ctx.lineTo(mx - topHalf, topY + capH);
+      ctx.lineTo(mx + topHalf, topY + capH);
+      ctx.lineTo(mx + baseHalf, baseY + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Needle-sharp conical lead cap (külah)
+      ctx.beginPath();
+      ctx.moveTo(mx - topHalf * 1.15, topY + capH + 0.5);
+      ctx.lineTo(mx, topY);
+      ctx.lineTo(mx + topHalf * 1.15, topY + capH + 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Finial needle tip
+      ctx.strokeStyle = fillColor;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(mx, topY);
+      ctx.lineTo(mx, topY - 6 * scale);
+      ctx.stroke();
+
+      // Şerefe (projecting balcony collars)
+      for (let b = 0; b < m.balconies; b++) {
+        const by = topY + capH + (b + 0.6) * (15 * scale);
+        const bw = (topHalf + 2.2 * scale) * 2;
+        ctx.fillStyle = fillColor;
+        ctx.fillRect(mx - bw * 0.5, by, bw, 2.3 * scale);
+
+        // Subtle warm kandil balcony glow in dusk/dawn
+        if (biome === "silent-rooftops" || biome === "warm-window") {
+          ctx.fillStyle = paletteRgba("cream", 0.55);
+          ctx.fillRect(mx - bw * 0.35, by - 1, bw * 0.7, 1.1);
+        }
+      }
+    }
+  }
+
+  /**
+   * Boğaziçi Köprüsü (Bosphorus Suspension Bridge):
+   * Twin iconic A/H-frame steel towers, parabolic main suspension cables,
+   * fine vertical suspender lines, and tiny distant moving commuter pinprick lights.
+   */
+  private drawBosphorusBridge(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    time: number,
+    vw: number,
+    vh: number,
+    waterY: number,
+  ): void {
+    // Featured prominently in antenna-ridge, rain-market, and warm-window
+    if (biome !== "antenna-ridge" && biome !== "rain-market" && biome !== "warm-window") {
+      return;
+    }
+
+    const scrollX = cameraX * 0.12;
+    const deckY = waterY - 34;
+    const towerH = Math.min(vh * 0.23, 152);
+    const towerTopY = deckY - towerH + 34;
+    const mainSpan = Math.min(vw * 0.38, 390);
+    const sideSpan = mainSpan * 0.44;
+
+    const structureColor =
+      biome === "antenna-ridge"
+        ? paletteRgba("slate", 0.54)
+        : biome === "rain-market"
+          ? paletteRgba("taupe", 0.62)
+          : paletteRgba("taupe", 0.56);
+    const cableColor =
+      biome === "antenna-ridge"
+        ? paletteRgba("slate", 0.46)
+        : paletteRgba("taupe", 0.52);
+
+    const startTile = Math.floor((scrollX - mainSpan - sideSpan) / BRIDGE_SPAN);
+    const endTile = Math.ceil((scrollX + vw + mainSpan + sideSpan) / BRIDGE_SPAN);
+
+    for (let tile = startTile; tile <= endTile; tile++) {
+      const centerX = tile * BRIDGE_SPAN - scrollX + 760;
+      const leftTowerX = centerX - mainSpan * 0.5;
+      const rightTowerX = centerX + mainSpan * 0.5;
+      const leftAnchorX = leftTowerX - sideSpan;
+      const rightAnchorX = rightTowerX + sideSpan;
+
+      if (rightAnchorX < -80 || leftAnchorX > vw + 80) {
+        continue;
+      }
+
+      // Twin iconic H/A-frame towers
+      this.drawBridgeTower(ctx, leftTowerX, waterY + 6, towerTopY, deckY, structureColor, biome, time, 0);
+      this.drawBridgeTower(ctx, rightTowerX, waterY + 6, towerTopY, deckY, structureColor, biome, time, 1.4);
+
+      // Horizontal bridge deck truss
+      ctx.fillStyle = structureColor;
+      ctx.fillRect(leftAnchorX, deckY, rightAnchorX - leftAnchorX, 4.2);
+      ctx.strokeStyle = paletteRgba("cream", biome === "warm-window" ? 0.42 : 0.22);
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(leftAnchorX, deckY);
+      ctx.lineTo(rightAnchorX, deckY);
+      ctx.stroke();
+
+      // Main parabolic suspension cable across the central strait span
+      const sagCtrlY = deckY + (deckY - towerTopY) * 0.84;
+      ctx.strokeStyle = cableColor;
+      ctx.lineWidth = 1.65;
+      ctx.beginPath();
+      ctx.moveTo(leftTowerX, towerTopY + 4);
+      ctx.quadraticCurveTo(centerX, sagCtrlY, rightTowerX, towerTopY + 4);
+      ctx.stroke();
+
+      // Side approach parabolic cables
+      const leftSideCtrlX = (leftAnchorX + leftTowerX) * 0.5;
+      const rightSideCtrlX = (rightTowerX + rightAnchorX) * 0.5;
+      const sideCtrlY = deckY - 6;
+      ctx.beginPath();
+      ctx.moveTo(leftAnchorX, deckY + 2);
+      ctx.quadraticCurveTo(leftSideCtrlX, sideCtrlY, leftTowerX, towerTopY + 4);
+      ctx.moveTo(rightTowerX, towerTopY + 4);
+      ctx.quadraticCurveTo(rightSideCtrlX, sideCtrlY, rightAnchorX, deckY + 2);
+      ctx.stroke();
+
+      // Fine vertical suspender cables from main parabolic cable to deck
+      ctx.strokeStyle = paletteRgba(biome === "antenna-ridge" ? "slate" : "taupe", 0.34);
+      ctx.lineWidth = 0.75;
+      const mainSuspenders = 15;
+      ctx.beginPath();
+      for (let i = 1; i < mainSuspenders; i++) {
+        const t = i / mainSuspenders;
+        const inv = 1 - t;
+        const sx = leftTowerX + mainSpan * t;
+        const sy =
+          inv * inv * (towerTopY + 4) +
+          2 * inv * t * sagCtrlY +
+          t * t * (towerTopY + 4);
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, deckY);
+      }
+
+      // Side span suspenders
+      const sideSuspenders = 6;
+      for (let i = 1; i < sideSuspenders; i++) {
+        const t = i / sideSuspenders;
+        const inv = 1 - t;
+        const lx = inv * inv * leftAnchorX + 2 * inv * t * leftSideCtrlX + t * t * leftTowerX;
+        const ly = inv * inv * (deckY + 2) + 2 * inv * t * sideCtrlY + t * t * (towerTopY + 4);
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, deckY);
+
+        const rx = inv * inv * rightTowerX + 2 * inv * t * rightSideCtrlX + t * t * rightAnchorX;
+        const ry = inv * inv * (towerTopY + 4) + 2 * inv * t * sideCtrlY + t * t * (deckY + 2);
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx, deckY);
+      }
+      ctx.stroke();
+
+      // Subtle cable necklace pinprick lights in dusk/storm/dawn
+      const bridgeLen = rightAnchorX - leftAnchorX;
+      ctx.fillStyle = paletteRgba("cream", biome === "warm-window" ? 0.62 : 0.78);
+      for (let i = 1; i < mainSuspenders; i += 2) {
+        const t = i / mainSuspenders;
+        const inv = 1 - t;
+        const sx = leftTowerX + mainSpan * t;
+        const sy =
+          inv * inv * (towerTopY + 4) +
+          2 * inv * t * sagCtrlY +
+          t * t * (towerTopY + 4);
+        ctx.fillRect(sx - 0.8, sy - 0.8, 1.6, 1.6);
+      }
+
+      // Tiny distant moving commuter lights gliding smoothly across the deck
+      const carCount = 8;
+      for (let c = 0; c < carCount; c++) {
+        const dir = c % 2 === 0 ? 1 : -1;
+        const speed = 22 + (c % 3) * 8;
+        const rawPos = (c * (bridgeLen / carCount) + time * speed * dir);
+        const cx = leftAnchorX + wrapMod(rawPos, bridgeLen);
+        const cy = deckY - (dir > 0 ? 1.4 : 0.4);
+        ctx.fillStyle = paletteRgba("cream", dir > 0 ? 0.84 : 0.56);
+        ctx.fillRect(cx, cy, 2.6, 1.3);
+      }
+    }
+  }
+
+  private drawBridgeTower(
+    ctx: CanvasRenderingContext2D,
+    tx: number,
+    baseY: number,
+    topY: number,
+    deckY: number,
+    color: string,
+    biome: ChapterBiome,
+    time: number,
+    phase: number,
+  ): void {
+    const baseHalf = 10.5;
+    const topHalf = 6.2;
+    const legW = 3.2;
+
+    ctx.fillStyle = color;
+    // Left tapered steel leg
+    ctx.beginPath();
+    ctx.moveTo(tx - baseHalf, baseY);
+    ctx.lineTo(tx - topHalf, topY);
+    ctx.lineTo(tx - topHalf + legW, topY);
+    ctx.lineTo(tx - baseHalf + legW + 0.8, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right tapered steel leg
+    ctx.beginPath();
+    ctx.moveTo(tx + baseHalf, baseY);
+    ctx.lineTo(tx + topHalf, topY);
+    ctx.lineTo(tx + topHalf - legW, topY);
+    ctx.lineTo(tx + baseHalf - legW - 0.8, baseY);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3 iconic horizontal portal cross-beams (crown, mid-upper, under-deck)
+    const portalYs = [topY + 6, topY + (deckY - topY) * 0.48, deckY + 6];
+    for (let i = 0; i < portalYs.length; i++) {
+      const py = portalYs[i];
+      const frac = Math.max(0, Math.min(1, (py - topY) / Math.max(1, baseY - topY)));
+      const hw = topHalf + (baseHalf - topHalf) * frac;
+      ctx.fillRect(tx - hw, py, hw * 2, i === 0 ? 3.4 : 2.8);
+    }
+
+    // Subtle aviation warning beacon pinprick on tower crown
+    const blink = 0.45 + 0.55 * Math.sin(time * (biome === "antenna-ridge" ? 3.8 : 1.9) + phase);
+    ctx.fillStyle = paletteRgba("cream", blink * 0.85);
+    ctx.fillRect(tx - 1.2, topY - 3, 2.4, 2.4);
+  }
+
+  /**
+   * Calm horizontal Bosphorus water sheen strip with Kız Kulesi (Maiden's Tower) on its islet
+   * and a gliding Şehir Hatları Vapur (Bosphorus Ferry) trailing a thin horizontal wavy smoke wisp.
+   */
+  private drawBosphorusStraitVista(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    time: number,
+    vw: number,
+    vh: number,
+    waterY: number,
+  ): void {
+    const waterH = Math.max(54, vh * 0.16);
+
+    // 1. Calm horizontal Bosphorus water sheen strip
+    if (typeof ctx.createLinearGradient === "function") {
+      const waterGrad = ctx.createLinearGradient(0, waterY, 0, waterY + waterH);
+      if (biome === "antenna-ridge") {
+        waterGrad.addColorStop(0, paletteRgba("taupe", 0.52));
+        waterGrad.addColorStop(0.32, paletteRgba("mist", 0.48));
+        waterGrad.addColorStop(0.75, paletteRgba("taupe", 0.34));
+        waterGrad.addColorStop(1, paletteRgba("mist", 0));
+      } else if (biome === "warm-window") {
+        waterGrad.addColorStop(0, paletteRgba("cream", 0.74));
+        waterGrad.addColorStop(0.36, paletteRgba("mist", 0.62));
+        waterGrad.addColorStop(0.78, paletteRgba("taupe", 0.28));
+        waterGrad.addColorStop(1, paletteRgba("cream", 0));
+      } else {
+        waterGrad.addColorStop(0, paletteRgba("mist", 0.68));
+        waterGrad.addColorStop(0.32, paletteRgba("cream", 0.64));
+        waterGrad.addColorStop(0.78, paletteRgba("mist", 0.34));
+        waterGrad.addColorStop(1, paletteRgba("mist", 0));
+      }
+      ctx.fillStyle = waterGrad;
+    } else {
+      ctx.fillStyle = paletteRgba("mist", 0.48);
+    }
+    ctx.fillRect(0, waterY, vw, waterH);
+
+    // Crisp calm horizon shoreline hairline
+    ctx.strokeStyle = paletteRgba("taupe", biome === "antenna-ridge" ? 0.52 : 0.42);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, waterY + 0.5);
+    ctx.lineTo(vw, waterY + 0.5);
+    ctx.stroke();
+
+    // Subtle animated horizontal moonlight/dawn shimmer ripples on the strait
+    const rippleColor = biome === "antenna-ridge" ? paletteRgba("cream", 0.34) : paletteRgba("cream", 0.58);
+    ctx.strokeStyle = rippleColor;
+    ctx.lineWidth = 1;
+    const rippleSpan = vw + 180;
+    for (let i = 0; i < 14; i++) {
+      const rx = wrapMod(i * 117 - cameraX * 0.13 + Math.sin(time * 0.6 + i) * 14, rippleSpan) - 90;
+      const ry = waterY + 6 + (i % 6) * 7.5;
+      const rw = 16 + (i % 4) * 14 + Math.sin(time * 1.4 + i * 1.3) * 5;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx + rw, ry);
+      ctx.stroke();
+    }
+
+    // 2. Kız Kulesi (Maiden's Tower) on its poetic tiny rocky islet
+    const kizScroll = cameraX * 0.14;
+    const startTile = Math.floor((kizScroll - 180) / STRAIT_LANDMARK_SPAN);
+    const endTile = Math.ceil((kizScroll + vw + 180) / STRAIT_LANDMARK_SPAN);
+    const isletY = waterY + 18;
+
+    for (let tile = startTile; tile <= endTile; tile++) {
+      const kx = tile * STRAIT_LANDMARK_SPAN - kizScroll + 535;
+      if (kx < -120 || kx > vw + 120) continue;
+      this.drawMaidensTower(ctx, kx, isletY, biome, time);
+    }
+
+    // 3. Şehir Hatları Vapur (Classic Istanbul Ferry) gliding slowly across the Bosphorus
+    const vapurSpan = vw + 420;
+    const vapurX = wrapMod(time * 14 - cameraX * 0.15 + vw * 0.42, vapurSpan) - 210;
+    const vapurY = waterY + 33 + Math.sin(time * 1.1) * 0.8;
+    this.drawBosphorusFerry(ctx, vapurX, vapurY, biome, time);
+  }
+
+  private drawMaidensTower(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    waterlineY: number,
+    biome: ChapterBiome,
+    time: number,
+  ): void {
+    const bodyColor =
+      biome === "antenna-ridge" ? paletteRgba("slate", 0.66) : paletteRgba("taupe", 0.86);
+    const roofColor =
+      biome === "antenna-ridge" ? paletteRgba("graphite", 0.56) : paletteRgba("slate", 0.64);
+
+    // Low rocky islet sea-wall base
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.moveTo(x - 27, waterlineY + 2);
+    ctx.lineTo(x - 21, waterlineY - 4);
+    ctx.lineTo(x + 21, waterlineY - 4);
+    ctx.lineTo(x + 27, waterlineY + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Lower courtyard pavilion walls
+    ctx.fillStyle = bodyColor;
+    ctx.fillRect(x - 16, waterlineY - 14, 32, 10);
+
+    // Iconic central tower shaft
+    ctx.fillRect(x - 7.5, waterlineY - 40, 15, 28);
+
+    // Subtle cornice / gallery balcony ring
+    ctx.fillStyle = roofColor;
+    ctx.fillRect(x - 9.5, waterlineY - 37, 19, 2.6);
+
+    // Curved Ottoman cupola dome roof
+    ctx.fillStyle = roofColor;
+    ctx.beginPath();
+    ctx.arc(x, waterlineY - 40, 7.2, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cupola spire finial
+    ctx.strokeStyle = roofColor;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, waterlineY - 47);
+    ctx.lineTo(x, waterlineY - 56);
+    ctx.stroke();
+
+    // Warm glowing tower lantern window
+    const lanternGlow = 0.72 + Math.sin(time * 1.8 + x * 0.02) * 0.18;
+    ctx.fillStyle = paletteRgba("cream", lanternGlow);
+    ctx.fillRect(x - 2.2, waterlineY - 33, 4.4, 5.5);
+
+    // Subtle vertical shimmering reflection in the Bosphorus water below
+    ctx.strokeStyle = paletteRgba("cream", lanternGlow * 0.45);
+    ctx.lineWidth = 1;
+    for (let r = 0; r < 4; r++) {
+      const ry = waterlineY + 5 + r * 3.8;
+      const hw = 4.5 - r * 0.6 + Math.sin(time * 2.2 + r * 1.4) * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x - hw, ry);
+      ctx.lineTo(x + hw, ry);
+      ctx.stroke();
+    }
+  }
+
+  private drawBosphorusFerry(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    biome: ChapterBiome,
+    time: number,
+  ): void {
+    const hullColor =
+      biome === "antenna-ridge" ? paletteRgba("graphite", 0.68) : paletteRgba("slate", 0.74);
+    const cabinColor =
+      biome === "antenna-ridge" ? paletteRgba("mist", 0.74) : paletteRgba("cream", 0.82);
+
+    // Sleek dark hull moving right (+x)
+    ctx.fillStyle = hullColor;
+    ctx.beginPath();
+    ctx.moveTo(x - 26, y - 3);
+    ctx.lineTo(x + 28, y - 3);
+    ctx.lineTo(x + 24, y + 2);
+    ctx.lineTo(x - 23, y + 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Classic Şehir Hatları white/cream upper passenger decks
+    ctx.fillStyle = cabinColor;
+    ctx.fillRect(x - 19, y - 8, 36, 5);
+    ctx.fillRect(x - 12, y - 12, 23, 4);
+
+    // Tiny warm-lit cabin porthole/window row
+    ctx.fillStyle = paletteRgba("graphite", 0.45);
+    for (let w = -15; w <= 13; w += 5.5) {
+      ctx.fillRect(x + w, y - 6.8, 3, 2);
+    }
+
+    // Classic central slightly raked smokestack funnel
+    ctx.fillStyle = hullColor;
+    ctx.beginPath();
+    ctx.moveTo(x - 3, y - 12);
+    ctx.lineTo(x - 5, y - 20);
+    ctx.lineTo(x + 1, y - 20);
+    ctx.lineTo(x + 3, y - 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // Funnel stripe detail
+    ctx.fillStyle = paletteRgba("cream", 0.75);
+    ctx.fillRect(x - 4, y - 18, 5, 1.5);
+
+    // Tiny bow mast
+    ctx.strokeStyle = hullColor;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x + 18, y - 8);
+    ctx.lineTo(x + 18, y - 15);
+    ctx.stroke();
+
+    // Subtle trailing horizontal wake shimmer on the water
+    ctx.strokeStyle = paletteRgba("cream", 0.5);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x - 25, y + 1.5);
+    ctx.lineTo(x - 58 - Math.sin(time * 2.1) * 4, y + 2.2);
+    ctx.stroke();
+
+    // Thin trailing horizontal wavy spline smoke wisp (ZERO circles!)
+    this.drawHorizontalWispRibbon(ctx, x - 4, y - 20, 56, time, 0.34);
+  }
+
+  /**
+   * Thin tapering horizontal wavy spline smoke wisp for the Bosphorus ferry (zero circles).
+   */
+  private drawHorizontalWispRibbon(
+    ctx: CanvasRenderingContext2D,
+    startX: number,
+    startY: number,
+    length: number,
+    time: number,
+    alpha: number,
+  ): void {
+    const segments = 6;
+    const topPts: Array<{ x: number; y: number }> = [];
+    const botPts: Array<{ x: number; y: number }> = [];
+
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const px = startX - t * length;
+      const rise = t * 10 + Math.sin(t * 5.2 - time * 2.1) * (1.6 + t * 2.8);
+      const py = startY - rise;
+      const halfW = 1.2 + Math.sin(t * Math.PI) * 2.6;
+      topPts.push({ x: px, y: py - halfW });
+      botPts.push({ x: px, y: py + halfW });
+    }
+
+    if (typeof ctx.createLinearGradient === "function") {
+      const grad = ctx.createLinearGradient(startX, startY, startX - length, startY - 10);
+      grad.addColorStop(0, paletteRgba("cream", alpha * 0.75));
+      grad.addColorStop(0.55, paletteRgba("mist", alpha * 0.55));
+      grad.addColorStop(1, paletteRgba("mist", 0));
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = paletteRgba("cream", alpha * 0.45);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, topPts[0].y);
+    for (let i = 1; i < segments; i++) {
+      const mx = (topPts[i].x + topPts[i + 1].x) * 0.5;
+      const my = (topPts[i].y + topPts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(topPts[i].x, topPts[i].y, mx, my);
+    }
+    ctx.lineTo(topPts[segments].x, topPts[segments].y);
+    ctx.lineTo(botPts[segments].x, botPts[segments].y);
+    for (let i = segments - 1; i >= 1; i--) {
+      const mx = (botPts[i].x + botPts[i - 1].x) * 0.5;
+      const my = (botPts[i].y + botPts[i - 1].y) * 0.5;
+      ctx.quadraticCurveTo(botPts[i].x, botPts[i].y, mx, my);
+    }
+    ctx.lineTo(botPts[0].x, botPts[0].y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  /**
+   * Galata Kulesi (Galata Tower):
+   * Distinct cylindrical stone shaft, corbeled arched observation gallery balcony,
+   * steep conical spire roof + finial, and tiny warm-lit arched windows.
+   */
+  private drawGalataTower(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    cameraY: number,
+    time: number,
+    vw: number,
+    vh: number,
+  ): void {
+    // Prominently featured in silent-rooftops & rain-market; softer distant echo in glass-greenhouse & warm-window
+    if (biome === "antenna-ridge") {
+      return;
+    }
+
+    const isProminent = biome === "silent-rooftops" || biome === "rain-market";
+    const parallax = isProminent ? 0.21 : 0.14;
+    const scale = isProminent ? 1.0 : 0.72;
+    const scrollX = cameraX * parallax;
+    const baseY = vh * (isProminent ? 0.86 : 0.72) - cameraY * (isProminent ? 0.08 : 0.05);
+
+    const anchorOffset = biome === "rain-market" ? 780 : 420;
+    const startTile = Math.floor((scrollX - 240) / GALATA_SPAN);
+    const endTile = Math.ceil((scrollX + vw + 240) / GALATA_SPAN);
+
+    for (let tile = startTile; tile <= endTile; tile++) {
+      const gx = tile * GALATA_SPAN - scrollX + anchorOffset;
+      if (gx < -140 || gx > vw + 140) continue;
+      this.drawGalataTowerStructure(ctx, gx, baseY, scale, isProminent, biome, time);
+    }
+  }
+
+  private drawGalataTowerStructure(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    baseY: number,
+    scale: number,
+    isProminent: boolean,
+    biome: ChapterBiome,
+    time: number,
+  ): void {
+    const shaftW = 40 * scale;
+    const shaftH = 192 * scale;
+    const shaftTopY = baseY - shaftH;
+    const galleryH = 16 * scale;
+    const drumH = 14 * scale;
+    const coneH = 62 * scale;
+    const coneTopY = shaftTopY - galleryH - drumH - coneH;
+
+    const stoneFill = isProminent
+      ? paletteRgba("taupe", biome === "rain-market" ? 0.92 : 0.96)
+      : paletteRgba("taupe", 0.56);
+    const shadowFill = isProminent ? paletteRgba("slate", 0.24) : paletteRgba("slate", 0.14);
+    const roofFill = isProminent
+      ? paletteRgba("slate", biome === "rain-market" ? 0.78 : 0.72)
+      : paletteRgba("taupe", 0.74);
+
+    // 1. Cylindrical stone shaft (very gentle classical taper)
+    ctx.fillStyle = stoneFill;
+    ctx.beginPath();
+    ctx.moveTo(cx - shaftW * 0.54, baseY + 60);
+    ctx.lineTo(cx - shaftW * 0.48, shaftTopY);
+    ctx.lineTo(cx + shaftW * 0.48, shaftTopY);
+    ctx.lineTo(cx + shaftW * 0.54, baseY + 60);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bauhaus cylindrical volume shading on right third + subtle highlight edge on left
+    ctx.fillStyle = shadowFill;
+    ctx.beginPath();
+    ctx.moveTo(cx + shaftW * 0.14, baseY + 60);
+    ctx.lineTo(cx + shaftW * 0.12, shaftTopY);
+    ctx.lineTo(cx + shaftW * 0.48, shaftTopY);
+    ctx.lineTo(cx + shaftW * 0.54, baseY + 60);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = paletteRgba("cream", isProminent ? 0.36 : 0.22);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - shaftW * 0.48, shaftTopY);
+    ctx.lineTo(cx - shaftW * 0.52, baseY);
+    ctx.stroke();
+
+    // Horizontal stone masonry belt courses
+    ctx.fillStyle = shadowFill;
+    ctx.fillRect(cx - shaftW * 0.52, shaftTopY + shaftH * 0.28, shaftW * 1.04, 2.4 * scale);
+    ctx.fillRect(cx - shaftW * 0.54, shaftTopY + shaftH * 0.62, shaftW * 1.08, 2.4 * scale);
+
+    // 2. Corbeled observation gallery balcony
+    const galleryW = shaftW + 13 * scale;
+    const galleryTopY = shaftTopY - galleryH;
+    // Projecting stone balcony floor & corbel brackets
+    ctx.fillStyle = roofFill;
+    ctx.fillRect(cx - galleryW * 0.5, shaftTopY - 3 * scale, galleryW, 4.5 * scale);
+    for (let c = -3; c <= 3; c++) {
+      ctx.fillRect(cx + c * (galleryW * 0.13) - 1.2 * scale, shaftTopY + 1.5 * scale, 2.4 * scale, 4 * scale);
+    }
+
+    // Arched gallery colonnade chamber
+    ctx.fillStyle = stoneFill;
+    ctx.fillRect(cx - shaftW * 0.49, galleryTopY, shaftW * 0.98, galleryH - 2 * scale);
+
+    // Gallery outer balustrade railing
+    ctx.strokeStyle = roofFill;
+    ctx.lineWidth = Math.max(1, 1.3 * scale);
+    ctx.strokeRect(cx - galleryW * 0.5, shaftTopY - 8.5 * scale, galleryW, 5.5 * scale);
+
+    // Upper cylindrical drum beneath the conical spire
+    const drumW = shaftW * 0.86;
+    const drumTopY = galleryTopY - drumH;
+    ctx.fillStyle = stoneFill;
+    ctx.fillRect(cx - drumW * 0.5, drumTopY, drumW, drumH + 1);
+    ctx.fillStyle = shadowFill;
+    ctx.fillRect(cx + drumW * 0.1, drumTopY, drumW * 0.4, drumH + 1);
+
+    // 3. Iconic steep conical spire roof + finial
+    const eavesW = shaftW * 1.06;
+    ctx.fillStyle = roofFill;
+    ctx.beginPath();
+    ctx.moveTo(cx - eavesW * 0.5, drumTopY + 1);
+    ctx.lineTo(cx, coneTopY);
+    ctx.lineTo(cx + eavesW * 0.5, drumTopY + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle shadowed right cone facet
+    ctx.fillStyle = paletteRgba("graphite", isProminent ? 0.18 : 0.1);
+    ctx.beginPath();
+    ctx.moveTo(cx + eavesW * 0.08, drumTopY + 1);
+    ctx.lineTo(cx, coneTopY);
+    ctx.lineTo(cx + eavesW * 0.5, drumTopY + 1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Finial spire needle + small orb finial
+    ctx.strokeStyle = roofFill;
+    ctx.lineWidth = Math.max(1.2, 1.8 * scale);
+    ctx.beginPath();
+    ctx.moveTo(cx, coneTopY);
+    ctx.lineTo(cx, coneTopY - 22 * scale);
+    ctx.stroke();
+
+    ctx.fillStyle = roofFill;
+    ctx.fillRect(cx - 2.2 * scale, coneTopY - 12 * scale, 4.4 * scale, 3 * scale);
+
+    // 4. Tiny warm-lit arched observation gallery & shaft windows
+    const warmPulse = 0.74 + Math.sin(time * 1.1 + cx * 0.01) * 0.14;
+    ctx.fillStyle = paletteRgba("cream", isProminent ? warmPulse : warmPulse * 0.65);
+
+    // Arched observation gallery openings
+    for (let i = -2; i <= 2; i++) {
+      const wx = cx + i * 7.2 * scale;
+      const wy = galleryTopY + 4 * scale;
+      const ww = 3.8 * scale;
+      const wh = 6.5 * scale;
+      ctx.beginPath();
+      ctx.arc(wx, wy + ww * 0.5, ww * 0.5, Math.PI, Math.PI * 2);
+      ctx.lineTo(wx + ww * 0.5, wy + wh);
+      ctx.lineTo(wx - ww * 0.5, wy + wh);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Arched stone shaft windows in 3 vertical tiers
+    const tierOffsets = [0.14, 0.42, 0.74];
+    for (let tIdx = 0; tIdx < tierOffsets.length; tIdx++) {
+      const wy = shaftTopY + shaftH * tierOffsets[tIdx];
+      const cols = tIdx === 1 ? [-1, 0, 1] : [-0.65, 0.65];
+      for (let cIdx = 0; cIdx < cols.length; cIdx++) {
+        const wx = cx + cols[cIdx] * 10.5 * scale;
+        const ww = 4.2 * scale;
+        const wh = 8.5 * scale;
+        const lit = (tIdx + cIdx) % 2 === 0;
+        ctx.fillStyle = lit
+          ? paletteRgba("cream", isProminent ? warmPulse * 0.92 : warmPulse * 0.55)
+          : paletteRgba("graphite", isProminent ? 0.34 : 0.2);
+        ctx.beginPath();
+        ctx.arc(wx, wy + ww * 0.5, ww * 0.5, Math.PI, Math.PI * 2);
+        ctx.lineTo(wx + ww * 0.5, wy + wh);
+        ctx.lineTo(wx - ww * 0.5, wy + wh);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
+
+  // =========================================================================
+  // LAYER 0: FAR MISTY HILLS & FAR VALLEY STRATIFIED FOG (0.08x - 0.14x)
   // =========================================================================
 
   private drawFarMistyHills(
@@ -763,27 +1894,70 @@ export class BackdropRenderer {
     _time: number,
     vw: number,
     vh: number,
+    waterY: number,
   ): void {
-    const baseY = vh * 0.72 - scrollY * 0.4;
+    const baseY = waterY + 6 - scrollY * 0.25;
     const offset = wrapMod(scrollX, HILL_SPAN);
 
     ctx.fillStyle =
-      biome === "antenna-ridge" ? paletteRgba("taupe", 0.42) : paletteRgba("mist", 0.78);
+      biome === "antenna-ridge" ? paletteRgba("taupe", 0.44) : paletteRgba("mist", 0.8);
 
     ctx.beginPath();
-    ctx.moveTo(0, vh);
+    ctx.moveTo(0, Math.min(vh, waterY + 24));
     const step = 40;
     for (let sx = 0; sx <= vw + step; sx += step) {
       const wx = sx + offset;
       const ridge =
-        Math.sin((wx / HILL_SPAN) * Math.PI * 2) * 34 +
-        Math.sin((wx / HILL_SPAN) * Math.PI * 6 + 1.1) * 16 +
-        Math.cos((wx / HILL_SPAN) * Math.PI * 10) * 7;
-      ctx.lineTo(sx, baseY - 62 - ridge);
+        Math.sin((wx / HILL_SPAN) * Math.PI * 2) * 32 +
+        Math.sin((wx / HILL_SPAN) * Math.PI * 6 + 1.1) * 15 +
+        Math.cos((wx / HILL_SPAN) * Math.PI * 10) * 6;
+      ctx.lineTo(sx, baseY - 56 - ridge);
     }
-    ctx.lineTo(vw + step, vh);
+    ctx.lineTo(vw + step, Math.min(vh, waterY + 24));
     ctx.closePath();
     ctx.fill();
+  }
+
+  /**
+   * Fog Depth Sheet 1: Far valley & Bosphorus shoreline marine fog behind skyline (zero circles).
+   */
+  private drawFarValleyFog(
+    ctx: CanvasRenderingContext2D,
+    biome: ChapterBiome,
+    cameraX: number,
+    time: number,
+    vw: number,
+    vh: number,
+    waterY: number,
+  ): void {
+    const peakAlpha =
+      biome === "rain-market"
+        ? 0.42
+        : biome === "antenna-ridge"
+          ? 0.3
+          : biome === "warm-window"
+            ? 0.36
+            : 0.32;
+
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: waterY - 8,
+      thickness: Math.max(46, vh * 0.11),
+      scrollX: cameraX * 0.14,
+      time,
+      driftSpeed: biome === "antenna-ridge" ? 18 : 7,
+      windShear: 0.22,
+      k1: 0.0031,
+      k2: 0.0079,
+      k3: 0.0155,
+      s1: 0.26,
+      s2: 0.48,
+      s3: 0.31,
+      ampTop: 12,
+      ampBottom: 7,
+      phaseOffset: 0.8,
+      peakAlpha,
+      colorToken: biome === "antenna-ridge" ? "mist" : "cream",
+    });
   }
 
   private drawAtmosphericVeil(
@@ -800,10 +1974,10 @@ export class BackdropRenderer {
     const y0 = vh * startFrac;
     const y1 = vh * endFrac;
     const grad = ctx.createLinearGradient(0, y0, 0, y1);
-    const veilAlpha = biome === "rain-market" ? 0.44 : biome === "antenna-ridge" ? 0.24 : 0.32;
+    const veilAlpha = biome === "rain-market" ? 0.34 : biome === "antenna-ridge" ? 0.2 : 0.24;
     grad.addColorStop(0, paletteRgba("cream", 0));
     grad.addColorStop(0.55, paletteRgba("cream", veilAlpha));
-    grad.addColorStop(1, paletteRgba("mist", veilAlpha * 0.5));
+    grad.addColorStop(1, paletteRgba("mist", veilAlpha * 0.45));
     ctx.fillStyle = grad;
     ctx.fillRect(0, y0, vw, y1 - y0);
   }
@@ -823,13 +1997,16 @@ export class BackdropRenderer {
     vw: number,
     vh: number,
     span: number,
+    overrideBaseY?: number,
   ): void {
     const baseY =
-      depth === "far"
-        ? vh * 0.86 - scrollY * 0.45
-        : depth === "mid"
-          ? vh * 0.92 - scrollY * 0.55
-          : vh * 0.98 - scrollY * 0.62;
+      overrideBaseY !== undefined
+        ? overrideBaseY
+        : depth === "far"
+          ? vh * 0.86 - scrollY * 0.45
+          : depth === "mid"
+            ? vh * 0.92 - scrollY * 0.55
+            : vh * 0.98 - scrollY * 0.62;
 
     const fillColor =
       depth === "far"
@@ -853,9 +2030,10 @@ export class BackdropRenderer {
         const by = baseY - b.height;
         const effectiveStyle = this.resolveBiomeRoofStyle(b.roofStyle, biome, depth, i);
 
-        // Building main body
+        // Building main body (far layer terminates cleanly at the Bosphorus far shoreline)
+        const bodyExtraH = depth === "far" ? 4 : 160;
         ctx.fillStyle = fillColor;
-        ctx.fillRect(bx, by, b.width, b.height + 160);
+        ctx.fillRect(bx, by, b.width, b.height + bodyExtraH);
 
         // Bespoke architectural roof silhouette
         this.drawBuildingRoof(ctx, bx, by, b.width, effectiveStyle, fillColor, biome, depth, time, b.seed);
@@ -1123,7 +2301,7 @@ export class BackdropRenderer {
       ctx.fill();
     }
 
-    // Chimney + gentle morning/evening smoke curls
+    // Chimney + subtle tapering wavy spline smoke ribbon (zero circles!)
     if (b.hasChimney && depth !== "far") {
       const cx = bx + b.width * 0.22;
       ctx.fillStyle = fillColor;
@@ -1131,7 +2309,7 @@ export class BackdropRenderer {
       ctx.fillRect(cx - 7, by - 21, 14, 3);
 
       if (biome === "warm-window" || biome === "silent-rooftops") {
-        this.drawSmokeCurl(ctx, cx, by - 23, time, b.seed, depth === "mid" ? 0.24 : 0.34);
+        this.drawSmokeCurl(ctx, cx, by - 22, time, b.seed, depth === "mid" ? 0.26 : 0.34);
       }
     }
   }
@@ -1297,6 +2475,9 @@ export class BackdropRenderer {
     }
   }
 
+  /**
+   * Subtle chimney smoke rendered as a thin tapering wavy spline ribbon (ZERO circles!).
+   */
   private drawSmokeCurl(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -1304,22 +2485,60 @@ export class BackdropRenderer {
     time: number,
     seed: number,
     maxAlpha: number,
+    height = 42,
+    maxHalfWidth = 3.8,
   ): void {
-    for (let p = 0; p < 4; p++) {
-      const phase = (time * 0.35 + p * 0.25 + seededUnit(seed, 5)) % 1;
-      const py = y - phase * 34;
-      const px = x + Math.sin(phase * 5.2 + seed) * (4 + phase * 6);
-      const r = 3 + phase * 6.5;
-      const alpha = Math.sin(phase * Math.PI) * maxAlpha;
-      ctx.fillStyle = paletteRgba("cream", alpha);
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
+    const segments = 6;
+    const leftPts: Array<{ x: number; y: number }> = [];
+    const rightPts: Array<{ x: number; y: number }> = [];
+    const windDrift = 9 + seededUnit(seed, 5) * 8;
+
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      const py = y - u * height;
+      const sway =
+        Math.sin(u * 4.8 - time * 1.65 + seed * 0.7) * (2.2 + u * 5.2) +
+        Math.cos(u * 2.6 - time * 0.95 + seed) * (1.1 + u * 2.2) +
+        u * u * windDrift;
+      const px = x + sway;
+      // Narrow at chimney mouth -> gently swells mid-plume -> tapers to a fine wisp
+      const halfW = 1.1 + Math.sin(u * Math.PI) * maxHalfWidth * (1 - u * 0.25);
+      leftPts.push({ x: px - halfW, y: py });
+      rightPts.push({ x: px + halfW, y: py });
     }
+
+    if (typeof ctx.createLinearGradient === "function") {
+      const grad = ctx.createLinearGradient(x, y, x, y - height);
+      grad.addColorStop(0, paletteRgba("cream", maxAlpha * 0.35));
+      grad.addColorStop(0.4, paletteRgba("cream", maxAlpha));
+      grad.addColorStop(0.8, paletteRgba("mist", maxAlpha * 0.48));
+      grad.addColorStop(1, paletteRgba("mist", 0));
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = paletteRgba("cream", maxAlpha * 0.6);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(leftPts[0].x, leftPts[0].y);
+    for (let i = 1; i < segments; i++) {
+      const mx = (leftPts[i].x + leftPts[i + 1].x) * 0.5;
+      const my = (leftPts[i].y + leftPts[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(leftPts[i].x, leftPts[i].y, mx, my);
+    }
+    ctx.lineTo(leftPts[segments].x, leftPts[segments].y);
+    ctx.lineTo(rightPts[segments].x, rightPts[segments].y);
+    for (let i = segments - 1; i >= 1; i--) {
+      const mx = (rightPts[i].x + rightPts[i - 1].x) * 0.5;
+      const my = (rightPts[i].y + rightPts[i - 1].y) * 0.5;
+      ctx.quadraticCurveTo(rightPts[i].x, rightPts[i].y, mx, my);
+    }
+    ctx.lineTo(rightPts[0].x, rightPts[0].y);
+    ctx.closePath();
+    ctx.fill();
   }
 
   // =========================================================================
-  // MID-GROUND BIOME ATMOSPHERE & FLOATING MOTES
+  // FOG DEPTH SHEET 2: MID-GROUND STRATIFIED RIBBONS & ALLEY STEAM
   // =========================================================================
 
   private drawMidBiomeAtmosphere(
@@ -1329,35 +2548,89 @@ export class BackdropRenderer {
     time: number,
     vw: number,
     vh: number,
+    streetLevel: boolean,
   ): void {
+    // 1. Mid drifting wispy fog ribbons weaving organically between mid & near rooftops
+    const baseAlpha =
+      biome === "rain-market"
+        ? 0.28
+        : biome === "antenna-ridge"
+          ? 0.22
+          : biome === "glass-greenhouse"
+            ? 0.22
+            : 0.18;
+    const streetBoost = streetLevel ? 1.25 : 1.0;
+
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.68,
+      thickness: Math.max(44, vh * 0.1),
+      scrollX: cameraX * 0.36,
+      time,
+      driftSpeed: biome === "antenna-ridge" ? 26 : 11,
+      windShear: 0.28,
+      k1: 0.0041,
+      k2: 0.0096,
+      k3: 0.0195,
+      s1: 0.38,
+      s2: 0.66,
+      s3: 0.42,
+      ampTop: 14,
+      ampBottom: 9,
+      phaseOffset: 2.2,
+      peakAlpha: Math.min(0.48, baseAlpha * streetBoost),
+      colorToken: biome === "antenna-ridge" ? "mist" : "cream",
+    });
+
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.78,
+      thickness: Math.max(52, vh * 0.12),
+      scrollX: cameraX * 0.44,
+      time,
+      driftSpeed: biome === "antenna-ridge" ? 32 : 14.5,
+      windShear: -0.24,
+      k1: 0.0034,
+      k2: 0.0082,
+      k3: 0.0172,
+      s1: 0.32,
+      s2: 0.58,
+      s3: 0.36,
+      ampTop: 11,
+      ampBottom: 8,
+      phaseOffset: 5.1,
+      peakAlpha: Math.min(0.46, baseAlpha * 0.85 * streetBoost),
+      colorToken: "mist",
+    });
+
+    // 2. Rain-market: rising bakery / hamam steam ribbons drifting upward from alleys (zero circles!)
     if (biome === "rain-market") {
-      // Rising bakery / bathhouse steam plumes drifting upward from alleys below
-      const plumeCount = 6;
+      const plumeCount = 5;
       const span = vw + 260;
       for (let i = 0; i < plumeCount; i++) {
-        const px = wrapMod(i * 230 - cameraX * 0.38, span) - 130;
-        for (let k = 0; k < 5; k++) {
-          const life = (time * 0.22 + i * 0.19 + k * 0.2) % 1;
-          const py = vh * 0.96 - life * vh * 0.36;
-          const sway = Math.sin(life * 4.5 + i * 2.1) * (10 + life * 16);
-          const radius = 14 + life * 30;
-          const alpha = Math.sin(life * Math.PI) * 0.24;
-          ctx.fillStyle = paletteRgba("cream", alpha);
-          ctx.beginPath();
-          ctx.arc(px + sway, py, radius, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        const px = wrapMod(i * 255 - cameraX * 0.38, span) - 130;
+        const steamH = vh * (0.24 + (i % 3) * 0.045);
+        this.drawSmokeCurl(ctx, px, vh * 0.96, time * 0.7 + i * 0.9, 501 + i * 37, 0.22, steamH, 10);
       }
 
-      // Drifting horizontal coastal fog ribbons
-      for (let r = 0; r < 3; r++) {
-        const ry = vh * (0.48 + r * 0.14);
-        const rx = wrapMod(time * (14 + r * 5) - cameraX * (0.2 + r * 0.08), vw + 420) - 210;
-        ctx.fillStyle = paletteRgba("cream", 0.26 - r * 0.04);
-        ctx.beginPath();
-        ctx.ellipse(rx, ry, 180 + r * 35, 11 + r * 3, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Extra high drifting Bosphorus marine fog veil in rain-market
+      this.drawStratifiedFogRibbon(ctx, vw, vh, {
+        baseY: vh * 0.54,
+        thickness: Math.max(36, vh * 0.085),
+        scrollX: cameraX * 0.28,
+        time,
+        driftSpeed: 13,
+        windShear: 0.32,
+        k1: 0.0048,
+        k2: 0.0108,
+        k3: 0.021,
+        s1: 0.35,
+        s2: 0.61,
+        s3: 0.39,
+        ampTop: 12,
+        ampBottom: 8,
+        phaseOffset: 3.7,
+        peakAlpha: 0.24,
+        colorToken: "cream",
+      });
     }
   }
 
@@ -1396,7 +2669,7 @@ export class BackdropRenderer {
   }
 
   // =========================================================================
-  // FOREGROUND ATMOSPHERE (ABYSS MIST, RAIN, DAWN RAYS, PAPER GRAIN)
+  // FOG DEPTH SHEET 3: FOREGROUND ATMOSPHERE (ZERO CIRCULAR/ELLIPTICAL FOG!)
   // =========================================================================
 
   private drawAbyssMist(
@@ -1406,33 +2679,68 @@ export class BackdropRenderer {
     time: number,
     vw: number,
     vh: number,
+    intensityScale: number,
   ): void {
-    const mistTop = vh * 0.72;
+    const mistTop = vh * 0.74;
     const mistH = vh - mistTop;
 
+    // 1. Gentle vertical atmospheric base haze rising from the rooftop abyss
     if (typeof ctx.createLinearGradient === "function") {
       const grad = ctx.createLinearGradient(0, mistTop, 0, vh);
-      const bottomAlpha = biome === "rain-market" ? 0.86 : biome === "antenna-ridge" ? 0.62 : 0.74;
+      const bottomAlpha =
+        (biome === "rain-market" ? 0.78 : biome === "antenna-ridge" ? 0.54 : 0.64) * intensityScale;
       grad.addColorStop(0, paletteRgba("cream", 0));
-      grad.addColorStop(0.55, paletteRgba("mist", bottomAlpha * 0.48));
-      grad.addColorStop(1, paletteRgba("cream", bottomAlpha));
+      grad.addColorStop(0.58, paletteRgba("mist", Math.min(1, bottomAlpha * 0.46)));
+      grad.addColorStop(1, paletteRgba("cream", Math.min(1, bottomAlpha)));
       ctx.fillStyle = grad;
       ctx.fillRect(0, mistTop, vw, mistH);
     }
 
-    // Drifting low fog wisps across the rooftop abyss
-    const wispSpan = vw + 360;
-    for (let i = 0; i < 6; i++) {
-      const wx =
-        wrapMod(i * 250 - cameraX * 0.65 + time * (10 + (i % 3) * 5), wispSpan) - 180;
-      const wy = vh * (0.86 + (i % 3) * 0.045) + Math.sin(time * 0.9 + i * 1.4) * 5;
-      const rw = 120 + (i % 3) * 48;
-      const rh = 18 + (i % 2) * 10;
-      ctx.fillStyle = paletteRgba("cream", 0.24 + (i % 2) * 0.08);
-      ctx.beginPath();
-      ctx.ellipse(wx, wy, rw, rh, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    // 2. Stratified drifting low marine fog sheet anchored softly to bottom edge (zero ellipses!)
+    const sheetAlpha =
+      (biome === "rain-market" ? 0.48 : biome === "antenna-ridge" ? 0.34 : 0.4) * intensityScale;
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.89,
+      thickness: Math.max(48, vh * 0.14),
+      scrollX: cameraX * 0.62,
+      time,
+      driftSpeed: biome === "antenna-ridge" ? 30 : 13,
+      windShear: 0.25,
+      k1: 0.0044,
+      k2: 0.0102,
+      k3: 0.0192,
+      s1: 0.48,
+      s2: 0.76,
+      s3: 0.52,
+      ampTop: 15,
+      ampBottom: 0,
+      phaseOffset: 1.3,
+      peakAlpha: Math.min(0.85, sheetAlpha),
+      bottomAlpha: Math.min(0.9, sheetAlpha * 1.12),
+      colorToken: "cream",
+      anchorToBottom: true,
+    });
+
+    // 3. Upper counter-shearing wispy crest ribbon skimming the rooftop abyss (zero ellipses!)
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.86,
+      thickness: Math.max(36, vh * 0.095),
+      scrollX: cameraX * 0.74,
+      time,
+      driftSpeed: biome === "antenna-ridge" ? 38 : 19,
+      windShear: -0.32,
+      k1: 0.0052,
+      k2: 0.0124,
+      k3: 0.023,
+      s1: 0.55,
+      s2: 0.88,
+      s3: 0.62,
+      ampTop: 11,
+      ampBottom: 7,
+      phaseOffset: 4.6,
+      peakAlpha: Math.min(0.65, sheetAlpha * 0.68),
+      colorToken: "mist",
+    });
   }
 
   private drawRainStreaks(
@@ -1488,6 +2796,9 @@ export class BackdropRenderer {
     }
   }
 
+  /**
+   * Drifting Bosphorus coastal marine fog ribbons in rain-market foreground (zero ellipses!).
+   */
   private drawCoastalForegroundMist(
     ctx: CanvasRenderingContext2D,
     cameraX: number,
@@ -1495,15 +2806,45 @@ export class BackdropRenderer {
     vw: number,
     vh: number,
   ): void {
-    const span = vw + 420;
-    for (let i = 0; i < 3; i++) {
-      const mx = wrapMod(i * 380 - cameraX * 0.75 + time * (22 + i * 7), span) - 210;
-      const my = vh * (0.34 + i * 0.22);
-      ctx.fillStyle = paletteRgba("cream", 0.14);
-      ctx.beginPath();
-      ctx.ellipse(mx, my, 175, 16, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.42,
+      thickness: Math.max(34, vh * 0.075),
+      scrollX: cameraX * 0.72,
+      time,
+      driftSpeed: 24,
+      windShear: 0.3,
+      k1: 0.0049,
+      k2: 0.0114,
+      k3: 0.022,
+      s1: 0.52,
+      s2: 0.84,
+      s3: 0.58,
+      ampTop: 11,
+      ampBottom: 8,
+      phaseOffset: 2.9,
+      peakAlpha: 0.14,
+      colorToken: "cream",
+    });
+
+    this.drawStratifiedFogRibbon(ctx, vw, vh, {
+      baseY: vh * 0.66,
+      thickness: Math.max(40, vh * 0.09),
+      scrollX: cameraX * 0.84,
+      time,
+      driftSpeed: 31,
+      windShear: -0.26,
+      k1: 0.0042,
+      k2: 0.0098,
+      k3: 0.0188,
+      s1: 0.46,
+      s2: 0.72,
+      s3: 0.49,
+      ampTop: 13,
+      ampBottom: 9,
+      phaseOffset: 5.8,
+      peakAlpha: 0.16,
+      colorToken: "mist",
+    });
   }
 
   private drawGreenhouseForegroundPollen(
@@ -1704,7 +3045,7 @@ export class BackdropRenderer {
     ctx.fillRect(x - 7, y - 22, 14, 22);
     ctx.fillStyle = PALETTE.ink;
     ctx.fillRect(x - 9, y - 25, 18, 4);
-    this.drawSmokeCurl(ctx, x, y - 27, time, seed, 0.32);
+    this.drawSmokeCurl(ctx, x, y - 26, time, seed, 0.34, 46, 4.2);
   }
 
   private drawPottedPlant(
