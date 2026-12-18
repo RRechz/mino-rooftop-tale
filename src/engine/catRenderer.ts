@@ -49,6 +49,7 @@ interface CatPoseMetrics {
   meowTimer: number;
   idleBehavior: CatIdleBehavior;
   behaviorTime: number;
+  isStanding: boolean;
   isSitting: boolean;
   isGrooming: boolean;
   isStretching: boolean;
@@ -184,6 +185,15 @@ function computePoseMetrics(
   const isCoopGroom = idleBehavior === "coop_groom";
 
   const isIdle = cat.animState === "idle" && !isPacing;
+  const isStanding =
+    isIdle &&
+    !isSitting &&
+    !isGrooming &&
+    !isStretching &&
+    !isSleeping &&
+    !isTailChasing &&
+    !isCoopBoop &&
+    !isCoopGroom;
   const isRun = cat.animState === "run" && !isPacing;
   const isJump = cat.animState === "jump";
   const isFall = cat.animState === "fall";
@@ -259,16 +269,16 @@ function computePoseMetrics(
     1,
   );
 
-  // Silhouette proportions morph smoothly across weight tiers and idle poses
-  let poseStretchX = 1 + breath * 0.6;
-  let poseStretchY = 1 - breath * 0.7;
+  // Silhouette proportions morph smoothly across weight tiers and anatomical quadruped poses
+  let poseStretchX = 1 + breath * 0.5;
+  let poseStretchY = 1 - breath * 0.6;
 
   if (isRun) {
-    poseStretchX = 1.08 + Math.abs(stride) * (0.065 - chonk * 0.02);
-    poseStretchY = 0.91 - stride * (0.04 - chonk * 0.015);
+    poseStretchX = 1.18 - chonk * 0.05 + Math.abs(stride) * (0.08 - chonk * 0.025);
+    poseStretchY = 0.84 + chonk * 0.08 - stride * (0.04 - chonk * 0.015);
   } else if (isJump) {
-    poseStretchX = 1.11 - chonk * 0.05;
-    poseStretchY = 0.9 + chonk * 0.02;
+    poseStretchX = 1.18 - chonk * 0.06;
+    poseStretchY = 0.85 + chonk * 0.05;
   } else if (isAirTuck) {
     poseStretchX = 0.88 - tuck * 0.07;
     poseStretchY = 1.08 + tuck * 0.08;
@@ -279,44 +289,51 @@ function computePoseMetrics(
     poseStretchX = 0.88 + chonk * 0.06;
     poseStretchY = 1.14 - chonk * 0.05 + breath * 0.55;
   } else if (isStretching) {
-    poseStretchX = 1.24 - chonk * 0.05;
-    poseStretchY = 0.86;
+    poseStretchX = 1.26 - chonk * 0.05;
+    poseStretchY = 0.84;
   } else if (isTailChasing) {
     const wiggle = Math.sin(behaviorTime * 7.6);
-    poseStretchX = 0.95 + Math.abs(wiggle) * 0.06;
-    poseStretchY = 1.02 - Math.abs(wiggle) * 0.04;
+    poseStretchX = 0.98 + Math.abs(wiggle) * 0.06;
+    poseStretchY = 0.98 - Math.abs(wiggle) * 0.04;
   } else if (isPacing) {
-    poseStretchX = 1.03 + Math.abs(stride) * 0.03;
-    poseStretchY = 0.97;
+    poseStretchX = 1.13 - chonk * 0.04 + Math.abs(stride) * 0.03;
+    poseStretchY = 0.86 + chonk * 0.09;
+  } else if (isStanding || isCoopBoop || isCoopGroom) {
+    // True side-profile feline standing proportions: torso longer than tall on Light/Normal, rounder on Heavy
+    poseStretchX = 1.15 - chonk * 0.05 + breath * 0.45;
+    poseStretchY = 0.83 + chonk * 0.14 - breath * 0.55;
   }
 
   const rx = dims.width * (0.45 + chonk * 0.1) * poseStretchX;
   const ry = dims.height * (0.34 + chonk * 0.18) * poseStretchY;
 
-  let groundClearance = isAirTuck ? 4.8 : Math.max(2.2, 6.6 - chonk * 4.4);
+  // Natural quadruped leg height when standing/pacing/running (belly drops closer to ground as chonk increases)
+  let groundClearance = isAirTuck ? 4.8 : Math.max(4.4, 11.8 - chonk * 7.2);
   if (isSleeping) {
     groundClearance = 0.6;
   } else if (isSitting || isGrooming) {
     groundClearance = 1.2;
   } else if (isStretching) {
-    groundClearance = 3.2;
+    groundClearance = 4.4;
   }
   const bodyCy = -ry - groundClearance;
 
   // Unified head placement flowing directly from shoulders/neck
-  const headR = 11.4 + chonk * 2.25;
+  const headR = 11.1 + chonk * 2.15;
   let headX =
-    rx * (0.74 - chonk * 0.25 - tuck * 0.16) +
-    (isRun ? stride * 1.7 : 0) +
-    (isJump ? 2.6 : 0);
+    rx * (0.86 - chonk * 0.24 - tuck * 0.2) +
+    (isRun ? stride * 1.9 : 0) +
+    (isJump ? 3.2 : 0);
   let headY =
     bodyCy -
-    ry * (0.5 - chonk * 0.28 - tuck * 0.2) +
-    chonkCurve * 2.4 +
-    (isRun ? -Math.max(0, stride) * 1.25 : 0) +
-    (isIdle ? Math.sin(animTime * 2.6 + phaseOffset) * 0.55 : 0);
+    ry * (0.72 - chonk * 0.32 - tuck * 0.28) +
+    chonkCurve * 2.2 +
+    (isRun ? -Math.max(0, stride) * 1.3 : 0) +
+    (isIdle ? Math.sin(animTime * 2.4 + phaseOffset) * 0.55 : 0);
 
-  let headTilt = isRun ? 0.06 * runSpeedNorm : 0;
+  // Subtle alert feline head micro-look while standing on all 4 paws
+  const lookCycle = isStanding ? Math.sin(animTime * 0.85 + phaseOffset) : 0;
+  let headTilt = isRun ? 0.07 * runSpeedNorm : isStanding ? lookCycle * 0.055 : 0;
   let bodyPitch = 0;
 
   if (isSitting) {
@@ -412,6 +429,7 @@ function computePoseMetrics(
     meowTimer,
     idleBehavior,
     behaviorTime,
+    isStanding,
     isSitting,
     isGrooming,
     isStretching,
@@ -497,6 +515,46 @@ function traceCatBodyPath(
   }
 
   const isSeatedLoaf = Boolean(pose?.isSitting || pose?.isGrooming);
+  const isQuadrupedProfile =
+    Boolean(pose) && !isSeatedLoaf && !pose?.isAirTuck && !pose?.isSleeping && !pose?.isStretching;
+
+  if (isQuadrupedProfile && pose) {
+    // Anatomically grounded side-profile feline torso:
+    // Distinct shoulder withers -> flexible slight spine dip (softening as chonk grows) ->
+    // rounded haunch/pelvis -> curved feline chest -> athletic tucked waist (Light) to cozy low belly (Heavy).
+    const athletic = clamp(1 - chonk * 1.15, 0, 1);
+    const bellyDroop = chonk * chonk * ry * 0.32;
+    const spineDip = athletic * ry * 0.16;
+    const flankTuck = athletic * ry * 0.22;
+
+    const backY = bodyCy - ry * 0.92;
+    const withersX = rx * 0.44;
+    const withersY = backY - ry * (0.08 + athletic * 0.06);
+    const haunchX = -rx * 0.56;
+    const haunchY = backY - ry * 0.06;
+
+    const chestX = rx * (0.98 + chonk * 0.04);
+    const chestY = bodyCy + ry * (0.04 + chonk * 0.14);
+    const rumpX = -rx * (0.98 + chonk * 0.08);
+    const rumpY = bodyCy + ry * (0.02 + chonk * 0.16);
+
+    const chestBotY = bodyCy + ry * (0.88 + chonk * 0.16);
+    const bellyBotY = bodyCy + ry * (0.94 - flankTuck / Math.max(1, ry)) + bellyDroop;
+    const flankBotY = bodyCy + ry * (0.8 - athletic * 0.18 + chonk * 0.22);
+
+    ctx.moveTo(0, backY + spineDip);
+    // Flexible spine forward to shoulder blade (withers) -> curved chest
+    ctx.bezierCurveTo(rx * 0.22, backY + spineDip * 0.2, withersX, withersY, rx * 0.72, backY + ry * 0.16);
+    ctx.bezierCurveTo(chestX, bodyCy - ry * 0.44, chestX * 1.04, chestY + ry * 0.26, rx * 0.56, chestBotY);
+    // Chest underside -> belly fullness (sleek athletic -> round chonk) -> hind flank
+    ctx.bezierCurveTo(rx * 0.22, bellyBotY + ry * 0.08, -rx * 0.22, bellyBotY, -rx * 0.58, flankBotY);
+    // Muscular hind haunch curving up into rump & pelvis
+    ctx.bezierCurveTo(rumpX * 0.94, bodyCy + ry * 0.54, rumpX * 1.04, rumpY - ry * 0.36, haunchX, haunchY);
+    ctx.bezierCurveTo(-rx * 0.28, backY - ry * 0.02, -rx * 0.12, backY + spineDip * 0.85, 0, backY + spineDip);
+    ctx.closePath();
+    return;
+  }
+
   const pearBase = clamp(chonk * 0.92 + chonk * chonk * 0.28, 0, 1) * (1 - tuck * 0.34);
   const pear = isSeatedLoaf ? Math.max(0.68, pearBase) : pearBase;
   const sleekArch = isSeatedLoaf
@@ -1288,14 +1346,17 @@ function drawCatLimbs(
     frontLifted = true;
     backTucked = true;
   } else {
-    // Cozy idle / heavy loaf: neatly tucked feline paws grounded flush at y = 0
-    const tuckTight = chonk > 0.65 ? 0.34 : 0.42;
-    backX = -rx * tuckTight + sideOffsetX * 0.5;
-    frontX = rx * tuckTight + sideOffsetX * 0.5;
-    backY = -pawH * 0.82;
-    frontY = -pawH * 0.82;
-    backTucked = true;
-    frontTucked = true;
+    // Natural 4-paw standing pose (default when stopped!):
+    // All 4 distinct feline legs & sculpted paws planted firmly with readable far/near stagger!
+    const stanceFront = rx * (0.52 - chonk * 0.08);
+    const stanceBack = -rx * (0.54 - chonk * 0.08);
+    const weightShift = Math.sin(pose.behaviorTime * 1.15) * 0.55;
+    backX = stanceBack + (isFar ? 5.2 : -1.4) + weightShift * 0.3;
+    frontX = stanceFront + (isFar ? 4.4 : -1.2) - weightShift * 0.3;
+    backY = -pawH * 0.78;
+    frontY = -pawH * 0.78;
+    backTucked = false;
+    frontTucked = false;
   }
 
   // Active Paw / Claw Swipe overrides near front paw into a crisp forward slashing arc!
@@ -1311,10 +1372,10 @@ function drawCatLimbs(
     frontClawExtend = slashArc * clamp(pose.swipePower / 2.2, 0.35, 1);
   }
 
-  const hipX = -rx * (pose.isStretching ? 0.74 : 0.42) + sideOffsetX * 0.5;
-  const hipY = pose.isStretching ? bodyCy - ry * 0.2 : bodyCy + ry * 0.46;
-  const shoulderX = rx * (pose.isStretching ? 0.72 : 0.42) + sideOffsetX * 0.5;
-  const shoulderY = pose.isStretching ? -6.5 : bodyCy + ry * 0.42;
+  const hipX = -rx * (pose.isStretching ? 0.74 : 0.52) + sideOffsetX * 0.5;
+  const hipY = pose.isStretching ? bodyCy - ry * 0.2 : bodyCy + ry * 0.32;
+  const shoulderX = rx * (pose.isStretching ? 0.72 : 0.5) + sideOffsetX * 0.5;
+  const shoulderY = pose.isStretching ? -6.5 : bodyCy + ry * 0.34;
 
   const drawArticulatedLimb = (
     anchorX: number,
@@ -1330,25 +1391,70 @@ function drawCatLimbs(
   ) => {
     ctx.save();
     const dist = Math.hypot(px - anchorX, py - anchorY);
-    if (dist > 4.2 && !pose.isAirTuck) {
-      // Natural curved knee/elbow joint rather than a stiff straight stick!
-      const midX = (anchorX + px) * 0.5 + (isFront ? -2.4 : -3.4);
-      const midY = (anchorY + py) * 0.5 + (isFront ? 1.5 : 1.2);
+    if (dist > 3.6 && !pose.isAirTuck) {
+      const ankleX = px - Math.cos(rot) * 1.8;
+      const ankleY = py - Math.sin(rot) * 1.2;
 
-      ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = (isFar ? 6.0 : 6.7) - chonk * 0.75;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(anchorX, anchorY);
-      ctx.quadraticCurveTo(midX, midY, px - Math.cos(rot) * 1.8, py - Math.sin(rot) * 1.2);
-      ctx.stroke();
+      if (!isFront && !tucked) {
+        // Genuine feline digitigrade hind leg (Z-bend: hip -> thigh -> backward-angled hock/heel -> shin -> paw!)
+        const hockX = (anchorX + ankleX) * 0.5 - (pose.isJump ? 4.8 : 4.4);
+        const hockY = (anchorY + ankleY) * 0.54 + 0.8;
 
-      ctx.strokeStyle = legFill;
-      ctx.lineWidth = (isFar ? 3.3 : 3.85) - chonk * 0.45;
-      ctx.beginPath();
-      ctx.moveTo(anchorX, anchorY);
-      ctx.quadraticCurveTo(midX, midY, px - Math.cos(rot) * 1.8, py - Math.sin(rot) * 1.2);
-      ctx.stroke();
+        // Upper muscular thigh contour
+        ctx.fillStyle = legFill;
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = isFar ? 1.5 : 1.75;
+        ctx.beginPath();
+        ctx.ellipse(
+          (anchorX + hockX) * 0.5 + 1.4,
+          (anchorY + hockY) * 0.5 - 0.5,
+          4.2 + chonk * 1.2,
+          Math.max(3.6, dist * 0.28),
+          0.32,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.stroke();
+
+        // Tapered hock-to-paw digitigrade lower leg
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = (isFar ? 5.6 : 6.3) - chonk * 0.55;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(hockX, hockY);
+        ctx.lineTo(ankleX, ankleY);
+        ctx.stroke();
+
+        ctx.strokeStyle = legFill;
+        ctx.lineWidth = (isFar ? 3.1 : 3.65) - chonk * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.lineTo(hockX, hockY);
+        ctx.lineTo(ankleX, ankleY);
+        ctx.stroke();
+      } else {
+        // Graceful feline foreleg: shoulder -> subtle backward elbow bend -> slender vertical shin -> wrist
+        const midX = (anchorX + ankleX) * 0.5 + (isFront ? -2.3 : -3.4);
+        const midY = (anchorY + ankleY) * 0.5 + (isFront ? 1.2 : 1.0);
+
+        ctx.strokeStyle = PALETTE.ink;
+        ctx.lineWidth = (isFar ? 5.8 : 6.4) - chonk * 0.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.quadraticCurveTo(midX, midY, ankleX, ankleY);
+        ctx.stroke();
+
+        ctx.strokeStyle = legFill;
+        ctx.lineWidth = (isFar ? 3.2 : 3.7) - chonk * 0.38;
+        ctx.beginPath();
+        ctx.moveTo(anchorX, anchorY);
+        ctx.quadraticCurveTo(midX, midY, ankleX, ankleY);
+        ctx.stroke();
+      }
     }
 
     drawFelinePaw(ctx, {

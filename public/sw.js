@@ -5,7 +5,7 @@
  */
 
 const CACHE_PREFIX = "mino-rooftop-";
-const CACHE_VERSION = `${CACHE_PREFIX}v1`;
+const CACHE_VERSION = `${CACHE_PREFIX}v2`;
 
 const APP_SHELL_URLS = [
   "./",

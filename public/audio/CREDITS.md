@@ -1,0 +1,21 @@
+# Audio Credits (Real Recorded SFX)
+
+All audio samples bundled in `public/audio/` are open-licensed real recordings from Wikimedia Commons and Gravity Sound:
+
+- `meow-1.ogg` — Maullido de gata hembra joven.ogg (Wikimedia Commons, CC0)
+- `meow-2.ogg` — Meow.ogg (Wikimedia Commons, CC BY-SA 3.0)
+- `meow-3.wav` — Meow of a Siamese cat - freemaster2.wav (Wikimedia Commons, CC0)
+- `purr.ogg` — Purring cat.oga (Wikimedia Commons, Public Domain)
+- `hiss.wav` — Cat hissing - Zabuhailo.wav (Wikimedia Commons, CC0)
+- `dog-bark-1.ogg` — Perro ladrar.ogg (Wikimedia Commons, CC BY-SA 3.0)
+- `dog-bark-2.ogg` — Perro labrador ladrando 01.ogg (Wikimedia Commons, CC BY-SA 4.0)
+- `step.mp3` — Footstep on Gravel by Gravity Sound (CC BY 4.0)
+- `jump.mp3` — Jump 2 by Gravity Sound (CC BY 4.0)
+- `land.mp3` — Jump Landing by Gravity Sound (CC BY 4.0)
+- `crunch.wav` — Crunch by Gravity Sound (CC BY 4.0)
+- `pickup.wav` — Key item pick up 2 by Gravity Sound (CC BY 4.0)
+- `give.wav` — Give item by Gravity Sound (CC BY 4.0)
+- `swipe.mp3` — Sword 3 by Gravity Sound (CC BY 4.0)
+- `swipe-heavy.mp3` — Sword 1 by Gravity Sound (CC BY 4.0)
+- `break.wav` — Glass breaking by Gravity Sound (CC BY 4.0)
+- `hit.wav` — Slam 1 by Gravity Sound (CC BY 4.0)

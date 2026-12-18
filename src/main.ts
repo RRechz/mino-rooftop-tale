@@ -166,6 +166,9 @@ const pauseBtn = byId<HTMLButtonElement>("pause-btn");
 const storyCaptionEl = byId<HTMLElement>("story-caption");
 const storyCaptionText = byId<HTMLElement>("story-caption-text");
 const touchControlsEl = byId<HTMLElement>("touch-controls");
+const touchDpadEl = byId<HTMLElement>("touch-dpad");
+const touchLeftBtn = byId<HTMLButtonElement>("touch-left-btn");
+const touchRightBtn = byId<HTMLButtonElement>("touch-right-btn");
 
 const overlayEl = byId<HTMLElement>("overlay");
 const overlayTitle = byId<HTMLElement>("overlay-title");
@@ -216,6 +219,38 @@ let pendingGameOverRetry = false;
 let lastRenderedLives = -1;
 let lastBackTransitionAt = 0;
 let tauriLanHintLoaded = false;
+let touchDeviceDetected =
+  typeof window !== "undefined" &&
+  ((typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) ||
+    navigator.maxTouchPoints > 0);
+
+function clearTouchInputs(): void {
+  const keys: Array<"left" | "right" | "jump" | "burn" | "slam" | "meow" | "swipe"> = [
+    "left",
+    "right",
+    "jump",
+    "burn",
+    "slam",
+    "meow",
+    "swipe",
+  ];
+  for (const key of keys) {
+    input.setTouchButton(key, false);
+  }
+  touchLeftBtn.classList.remove("is-pressed");
+  touchRightBtn.classList.remove("is-pressed");
+  touchControlsEl.querySelectorAll(".is-pressed").forEach((el) => el.classList.remove("is-pressed"));
+}
+
+function syncTouchControlsVisibility(): void {
+  const gameplayVisible =
+    !hudEl.classList.contains("hidden") && overlayEl.classList.contains("hidden");
+  const shouldShow = touchDeviceDetected && gameplayVisible;
+  touchControlsEl.classList.toggle("hidden", !shouldShow);
+  if (!shouldShow) {
+    clearTouchInputs();
+  }
+}
 
 const initialEnvelope = saveManager.getEnvelope();
 const initialSavedChapter = getChapterOverview(initialEnvelope.state.story.chapterId);
@@ -247,7 +282,8 @@ const input = new InputManager({
     }
   },
   onTouchDetected: () => {
-    touchControlsEl.classList.remove("hidden");
+    touchDeviceDetected = true;
+    syncTouchControlsVisibility();
   },
 });
 
@@ -362,6 +398,7 @@ const engine = new MinoGameEngine(
       }
 
       overlayEl.classList.remove("hidden");
+      syncTouchControlsVisibility();
       refreshAllMenuUi();
     },
     onGameOver: (stats) => {
@@ -370,6 +407,7 @@ const engine = new MinoGameEngine(
       overlayTitle.textContent = "9 CAN BİTTİ";
       overlaySubtitle.textContent = `Skor: ${stats.score} · İpucu: Şişmanken kilo yakarak can yenileyebilirsin!`;
       overlayEl.classList.remove("hidden");
+      syncTouchControlsVisibility();
       refreshAllMenuUi();
     },
   },
@@ -609,6 +647,8 @@ function showGameplay(): void {
   overlayEl.classList.add("hidden");
   hudEl.classList.remove("hidden");
   menuFocus.reset();
+  engine.sound.preload();
+  syncTouchControlsVisibility();
 }
 
 function pauseActiveGame(): void {
@@ -618,6 +658,7 @@ function pauseActiveGame(): void {
   overlayTitle.textContent = "DURAKLATILDI";
   overlaySubtitle.textContent = "İlerleme otomatik kaydedildi — başka cihazda devam etmeye hazır.";
   overlayEl.classList.remove("hidden");
+  syncTouchControlsVisibility();
   refreshAllMenuUi();
 }
 
@@ -1054,33 +1095,122 @@ muteBtn.addEventListener("click", () => {
   refreshResumeUi();
 });
 
-// Wire touch control buttons (including MEOW, PAW SWIPE & SLAM)
-function bindTouchButton(
-  id: string,
-  key: "left" | "right" | "jump" | "burn" | "slam" | "meow" | "swipe",
-): void {
-  const el = byId<HTMLButtonElement>(id);
-  const down = (e: Event) => {
-    e.preventDefault();
-    input.setTouchButton(key, true);
-  };
-  const up = (e: Event) => {
-    e.preventDefault();
-    input.setTouchButton(key, false);
-  };
-  el.addEventListener("pointerdown", down);
-  el.addEventListener("pointerup", up);
-  el.addEventListener("pointercancel", up);
-  el.addEventListener("pointerleave", up);
+function triggerLightHaptic(ms = 8): void {
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // Ignore haptic vibration errors on unsupported browsers
+  }
 }
 
-bindTouchButton("touch-left-btn", "left");
-bindTouchButton("touch-right-btn", "right");
-bindTouchButton("touch-meow-btn", "meow");
-bindTouchButton("touch-swipe-btn", "swipe");
-bindTouchButton("touch-slam-btn", "slam");
-bindTouchButton("touch-burn-btn", "burn");
-bindTouchButton("touch-jump-btn", "jump");
+// Slide-capable left D-pad: sliding your thumb left/right switches direction seamlessly without lifting!
+let dpadPointerId: number | null = null;
+function applyDpadFromClientX(clientX: number): void {
+  const rect = touchDpadEl.getBoundingClientRect();
+  const rel = clientX - rect.left;
+  const goLeft = rel < rect.width * 0.5;
+  input.setTouchButton("left", goLeft);
+  input.setTouchButton("right", !goLeft);
+  touchLeftBtn.classList.toggle("is-pressed", goLeft);
+  touchRightBtn.classList.toggle("is-pressed", !goLeft);
+}
+
+function releaseDpad(): void {
+  dpadPointerId = null;
+  input.setTouchButton("left", false);
+  input.setTouchButton("right", false);
+  touchLeftBtn.classList.remove("is-pressed");
+  touchRightBtn.classList.remove("is-pressed");
+}
+
+touchDpadEl.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  engine.sound.preload();
+  dpadPointerId = e.pointerId;
+  try {
+    touchDpadEl.setPointerCapture(e.pointerId);
+  } catch {
+    // Ignore pointer capture errors
+  }
+  applyDpadFromClientX(e.clientX);
+  triggerLightHaptic(6);
+});
+
+touchDpadEl.addEventListener("pointermove", (e) => {
+  if (dpadPointerId !== e.pointerId) return;
+  e.preventDefault();
+  applyDpadFromClientX(e.clientX);
+});
+
+touchDpadEl.addEventListener("pointerup", (e) => {
+  if (dpadPointerId !== e.pointerId) return;
+  e.preventDefault();
+  releaseDpad();
+});
+
+touchDpadEl.addEventListener("pointercancel", (e) => {
+  if (dpadPointerId !== e.pointerId) return;
+  e.preventDefault();
+  releaseDpad();
+});
+
+touchDpadEl.addEventListener("lostpointercapture", () => {
+  if (dpadPointerId !== null) releaseDpad();
+});
+
+// Wire multi-touch ergonomic right-arc action buttons (pointerId-safe + haptic feedback)
+function bindTouchButton(
+  id: string,
+  key: "jump" | "burn" | "slam" | "meow" | "swipe",
+  hapticMs = 8,
+): void {
+  const el = byId<HTMLButtonElement>(id);
+  const activePointers = new Set<number>();
+
+  const down = (e: PointerEvent) => {
+    e.preventDefault();
+    engine.sound.preload();
+    activePointers.add(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+    el.classList.add("is-pressed");
+    input.setTouchButton(key, true);
+    triggerLightHaptic(hapticMs);
+  };
+
+  const release = (e: PointerEvent) => {
+    e.preventDefault();
+    activePointers.delete(e.pointerId);
+    if (activePointers.size === 0) {
+      el.classList.remove("is-pressed");
+      input.setTouchButton(key, false);
+    }
+  };
+
+  el.addEventListener("pointerdown", down);
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", () => {
+    activePointers.clear();
+    el.classList.remove("is-pressed");
+    input.setTouchButton(key, false);
+  });
+}
+
+bindTouchButton("touch-meow-btn", "meow", 7);
+bindTouchButton("touch-swipe-btn", "swipe", 10);
+bindTouchButton("touch-slam-btn", "slam", 10);
+bindTouchButton("touch-burn-btn", "burn", 9);
+bindTouchButton("touch-jump-btn", "jump", 10);
+
+// Preload real audio samples on first user interaction anywhere in the window
+window.addEventListener("pointerdown", () => engine.sound.preload(), { once: true, passive: true });
+window.addEventListener("keydown", () => engine.sound.preload(), { once: true, passive: true });
 
 // Seamless cross-device auto-save when closing tab, switching apps, or locking phone
 window.addEventListener("visibilitychange", () => {

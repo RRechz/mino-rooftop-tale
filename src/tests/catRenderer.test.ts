@@ -585,8 +585,11 @@ describe("SoundEngine feline & world procedural cues", () => {
     expect(() => sound.playComfort()).not.toThrow();
   });
 
-  it("schedules valid Web Audio nodes for all new cues when AudioContext is available", () => {
+  it("preloads real audio samples and schedules valid AudioBufferSourceNodes for all cues", async () => {
     const scheduledParams: number[] = [];
+    const fetchedUrls: string[] = [];
+    let startedSources = 0;
+
     const makeParam = () => ({
       value: 1,
       setValueAtTime: (v: number, t: number) => {
@@ -630,14 +633,23 @@ describe("SoundEngine feline & world procedural cues", () => {
         Q: makeParam(),
       });
       public createBuffer = (_channels: number, length: number, sampleRate: number) => ({
+        duration: length / sampleRate,
         sampleRate,
         getChannelData: () => new Float32Array(length),
+      });
+      public decodeAudioData = async () => ({
+        duration: 1.8,
+        sampleRate: 44100,
+        getChannelData: () => new Float32Array(44100),
       });
       public createBufferSource = () => ({
         ...makeNode(),
         buffer: null,
         loop: false,
-        start: () => {},
+        playbackRate: makeParam(),
+        start: () => {
+          startedSources++;
+        },
         stop: () => {},
       });
       public createStereoPanner = () => ({
@@ -647,14 +659,29 @@ describe("SoundEngine feline & world procedural cues", () => {
     }
 
     const prevWindow = (globalThis as Record<string, unknown>).window;
+    const prevFetch = (globalThis as Record<string, unknown>).fetch;
     (globalThis as Record<string, unknown>).window = { AudioContext: FakeAudioContext };
+    (globalThis as Record<string, unknown>).fetch = async (url: string) => {
+      fetchedUrls.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new ArrayBuffer(16),
+      };
+    };
 
     try {
       const sound = new SoundEngine();
+      sound.preload();
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(fetchedUrls.length).toBeGreaterThanOrEqual(17);
+      expect(fetchedUrls.some((u) => u.includes("meow-1.ogg"))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes("purr.ogg"))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes("dog-bark-1.ogg"))).toBe(true);
+
       expect(() => {
         sound.playMeow(12, 0);
-        sound.playMeow(55, 1);
-        sound.playMeow(92, 2);
         sound.playPurr();
         sound.playSwipe(3.0);
         sound.playSwipe(1.5);
@@ -663,15 +690,29 @@ describe("SoundEngine feline & world procedural cues", () => {
         sound.playHurt();
         sound.playHealLife();
         sound.playComfort();
+        sound.playJump(24);
+        sound.playLand(0.8, 78);
+        sound.playStep(25);
+        sound.playKibble();
+        sound.playCan();
+        sound.playBreak();
+        sound.playBurn();
+        sound.playCheckpoint();
       }).not.toThrow();
 
-      expect(scheduledParams.length).toBeGreaterThan(100);
+      expect(startedSources).toBeGreaterThanOrEqual(18);
+      expect(scheduledParams.length).toBeGreaterThan(80);
       expect(scheduledParams.every((n) => Number.isFinite(n))).toBe(true);
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as Record<string, unknown>).window;
       } else {
         (globalThis as Record<string, unknown>).window = prevWindow;
+      }
+      if (prevFetch === undefined) {
+        delete (globalThis as Record<string, unknown>).fetch;
+      } else {
+        (globalThis as Record<string, unknown>).fetch = prevFetch;
       }
     }
   });

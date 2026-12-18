@@ -117,13 +117,16 @@ const NPC_CAT_REPLIES = [
   "Mrrp! Aşağıda köpek var!",
 ] as const;
 
-const AFK_SIT_DURATION = 2.2;
+const AFK_STAND_DURATION = 4.6;
 const AFK_CYCLE_SEGMENTS: ReadonlyArray<{ behavior: CatIdleBehavior; duration: number }> = [
-  { behavior: "groom", duration: 3.5 },
-  { behavior: "stretch", duration: 2.6 },
-  { behavior: "pace", duration: 3.8 },
-  { behavior: "tailchase", duration: 2.8 },
-  { behavior: "sleep", duration: 5.5 },
+  { behavior: "stretch", duration: 2.5 },
+  { behavior: "none", duration: 2.2 },
+  { behavior: "pace", duration: 3.4 },
+  { behavior: "sit", duration: 3.0 },
+  { behavior: "groom", duration: 2.8 },
+  { behavior: "none", duration: 2.0 },
+  { behavior: "tailchase", duration: 2.6 },
+  { behavior: "sleep", duration: 4.5 },
 ];
 const AFK_CYCLE_TOTAL = AFK_CYCLE_SEGMENTS.reduce((sum, s) => sum + s.duration, 0);
 
@@ -201,17 +204,18 @@ function resolveAfkCycleBehavior(idleTimer: number): {
   behavior: CatIdleBehavior;
   behaviorTimer: number;
 } {
-  if (idleTimer <= AFK_SIT_DURATION) {
-    return { behavior: "sit", behaviorTimer: idleTimer };
+  // Cats naturally stay standing on all 4 paws when pausing; they only occasionally sit/stretch/groom after long AFK.
+  if (idleTimer <= AFK_STAND_DURATION) {
+    return { behavior: "none", behaviorTimer: idleTimer };
   }
-  let elapsed = (idleTimer - AFK_SIT_DURATION) % AFK_CYCLE_TOTAL;
+  let elapsed = (idleTimer - AFK_STAND_DURATION) % AFK_CYCLE_TOTAL;
   for (const seg of AFK_CYCLE_SEGMENTS) {
     if (elapsed < seg.duration) {
       return { behavior: seg.behavior, behaviorTimer: elapsed };
     }
     elapsed -= seg.duration;
   }
-  return { behavior: "sleep", behaviorTimer: 0 };
+  return { behavior: "none", behaviorTimer: 0 };
 }
 
 /**

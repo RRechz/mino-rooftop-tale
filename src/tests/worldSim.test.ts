@@ -149,7 +149,7 @@ describe("living world simulation (worldSim)", () => {
     expect(Math.abs(dogA.vx)).toBeGreaterThan(Math.abs(dogB.vx));
   });
 
-  it("progresses through the full AFK idle cycle and NEVER walks off a platform edge while pacing", () => {
+  it("stays standing when first stopping, then progresses through the full AFK cycle without walking off edges", () => {
     const narrowRoof: Platform = {
       id: "narrow-roof",
       x: 100,
@@ -165,7 +165,20 @@ describe("living world simulation (worldSim)", () => {
     let t = 0;
     const dt = 0.1;
 
-    for (let i = 0; i < 210; i++) {
+    // First 3 seconds of stopping: Mino stays standing on all 4 paws ("none"), NOT immediately sitting!
+    for (let i = 0; i < 30; i++) {
+      stepLivingWorld({
+        cats: [cat],
+        inputs: { p1: IDLE_INPUT },
+        platforms: [narrowRoof],
+        dt,
+        time: t,
+      });
+      t += dt;
+      expect(cat.idleBehavior).toBe("none");
+    }
+
+    for (let i = 0; i < 290; i++) {
       stepLivingWorld({
         cats: [cat],
         inputs: { p1: IDLE_INPUT },
@@ -180,6 +193,7 @@ describe("living world simulation (worldSim)", () => {
       expect(cat.x).toBeLessThanOrEqual(narrowRoof.x + narrowRoof.width - 28 + 0.001);
     }
 
+    expect(seenBehaviors.has("none")).toBe(true);
     expect(seenBehaviors.has("sit")).toBe(true);
     expect(seenBehaviors.has("groom")).toBe(true);
     expect(seenBehaviors.has("stretch")).toBe(true);

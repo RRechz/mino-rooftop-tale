@@ -295,53 +295,173 @@ body,
   }
 }
 
-/* Touch Controls */
+/* Ergonomic Mobile Touch Controls */
 .touch-controls {
   position: fixed;
   inset: auto 0 max(16px, env(safe-area-inset-bottom)) 0;
   z-index: 22;
   display: flex;
+  align-items: flex-end;
   justify-content: space-between;
-  padding: 0 max(18px, env(safe-area-inset-left));
+  padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left));
   pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
 }
 
-.touch-left,
-.touch-right {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 7px;
+/* Left Thumb Slide-Capable Directional Pad */
+.touch-dpad {
+  display: grid;
+  grid-template-columns: 1fr 2px 1fr;
+  align-items: stretch;
+  width: 184px;
+  height: 86px;
+  border-radius: 44px;
+  border: 2.5px solid var(--ink);
+  background: rgba(246, 244, 238, 0.86);
+  box-shadow: 0 8px 22px rgba(17, 17, 17, 0.16);
+  backdrop-filter: blur(8px);
+  overflow: hidden;
   pointer-events: auto;
+  touch-action: none;
 }
 
-.touch-btn {
-  min-width: 50px;
-  height: 50px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 2px solid var(--ink);
-  background: rgba(246, 244, 238, 0.84);
+.touch-dpad-divider {
+  background: rgba(17, 17, 17, 0.22);
+  margin: 14px 0;
+}
+
+.touch-dpad-btn {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
+  font-size: 24px;
+  font-weight: 900;
   cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 75ms ease, color 75ms ease, transform 75ms ease;
 }
 
-.touch-btn:active {
+.touch-dpad-btn .touch-arrow {
+  pointer-events: none;
+  line-height: 1;
+}
+
+.touch-dpad-btn.is-pressed,
+.touch-dpad-btn:active {
   background: var(--ink);
   color: var(--cream);
 }
 
-.touch-btn-primary {
-  background: rgba(17, 17, 17, 0.9);
-  color: var(--cream);
-  min-width: 74px;
+.touch-dpad-btn.is-pressed .touch-arrow {
+  transform: scale(0.9);
 }
 
-.touch-btn-secondary {
-  background: rgba(230, 225, 215, 0.88);
+/* Right Thumb Ergonomic Arcade Arc */
+.touch-arc {
+  position: relative;
+  width: 242px;
+  height: 188px;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.touch-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  background: rgba(246, 244, 238, 0.88);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  box-shadow: 0 7px 18px rgba(17, 17, 17, 0.16);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 75ms ease, background 75ms ease, color 75ms ease, box-shadow 75ms ease;
+}
+
+.touch-btn span {
+  pointer-events: none;
+  line-height: 1;
+}
+
+.touch-btn.is-pressed,
+.touch-btn:active {
+  background: var(--ink);
+  color: var(--cream);
+  transform: scale(0.91);
+  box-shadow: 0 3px 10px rgba(17, 17, 17, 0.2);
+}
+
+/* Giant primary JUMP button under natural thumb rest */
+.touch-btn-jump {
+  right: 0;
+  bottom: 0;
+  width: 86px;
+  height: 86px;
+  background: rgba(17, 17, 17, 0.92);
+  color: var(--cream);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+
+.touch-btn-jump.is-pressed,
+.touch-btn-jump:active {
+  background: var(--graphite);
+  color: var(--cream);
+}
+
+/* Large PAW SWIPE button directly left of JUMP on thumb sweep */
+.touch-btn-swipe {
+  right: 98px;
+  bottom: 8px;
+  width: 70px;
+  height: 70px;
+  background: rgba(230, 225, 215, 0.92);
+  font-size: 13.5px;
+}
+
+/* Large BURN / ZOOMIES button directly above JUMP */
+.touch-btn-burn {
+  right: 8px;
+  bottom: 98px;
+  width: 68px;
+  height: 68px;
+  background: rgba(230, 225, 215, 0.92);
+  font-size: 13.5px;
+}
+
+/* Comfortable SLAM button upper-left of JUMP */
+.touch-btn-slam {
+  right: 90px;
+  bottom: 92px;
+  width: 60px;
+  height: 60px;
+  background: rgba(246, 244, 238, 0.88);
+  font-size: 11.5px;
+}
+
+/* MEOW button spaced safely on the outer left rim of the arc */
+.touch-btn-meow {
+  right: 176px;
+  bottom: 42px;
+  width: 58px;
+  height: 58px;
+  background: rgba(246, 244, 238, 0.86);
+  font-size: 11px;
 }
 
 /* Concept-sheet Overlay Card */
@@ -872,13 +992,66 @@ body,
   .sheet-card {
     padding: 16px;
   }
-  .touch-btn {
-    min-width: 48px;
-    height: 48px;
-    padding: 0 11px;
+}
+
+/* Compact phone landscape tuning: keep controls big & ergonomic while leaving full playfield visibility */
+@media (max-height: 450px), (pointer: coarse) {
+  .story-caption {
+    bottom: auto;
+    top: max(60px, calc(env(safe-area-inset-top) + 52px));
+    max-width: min(460px, 76vw);
     font-size: 12px;
+    padding: 7px 14px;
   }
-  .touch-btn-primary {
-    min-width: 66px;
+}
+
+@media (max-height: 430px) {
+  .hud {
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+  }
+  .touch-controls {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  }
+  .touch-dpad {
+    width: 168px;
+    height: 76px;
+  }
+  .touch-arc {
+    width: 220px;
+    height: 168px;
+  }
+  .touch-btn-jump {
+    width: 78px;
+    height: 78px;
+    font-size: 14px;
+  }
+  .touch-btn-swipe {
+    right: 88px;
+    bottom: 6px;
+    width: 64px;
+    height: 64px;
+    font-size: 12.5px;
+  }
+  .touch-btn-burn {
+    right: 6px;
+    bottom: 88px;
+    width: 62px;
+    height: 62px;
+    font-size: 12.5px;
+  }
+  .touch-btn-slam {
+    right: 82px;
+    bottom: 82px;
+    width: 56px;
+    height: 56px;
+    font-size: 11px;
+  }
+  .touch-btn-meow {
+    right: 160px;
+    bottom: 36px;
+    width: 54px;
+    height: 54px;
+    font-size: 10.5px;
   }
 }

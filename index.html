@@ -80,27 +80,32 @@
         <p id="story-caption-text"></p>
       </div>
 
-      <!-- Minimalist Touch Controls (shown on touch devices during play) -->
+      <!-- Ergonomic Handheld-Grade Touch Controls (auto-shown on touch devices during gameplay) -->
       <div id="touch-controls" class="touch-controls hidden" aria-label="Dokunmatik kontroller">
-        <div class="touch-left">
-          <button id="touch-left-btn" class="touch-btn" type="button" aria-label="Sola git">←</button>
-          <button id="touch-right-btn" class="touch-btn" type="button" aria-label="Sağa git">→</button>
+        <div id="touch-dpad" class="touch-dpad" role="group" aria-label="Yön kontrolü">
+          <button id="touch-left-btn" class="touch-dpad-btn touch-dpad-left" type="button" aria-label="Sola git">
+            <span class="touch-arrow" aria-hidden="true">◀</span>
+          </button>
+          <span class="touch-dpad-divider" aria-hidden="true"></span>
+          <button id="touch-right-btn" class="touch-dpad-btn touch-dpad-right" type="button" aria-label="Sağa git">
+            <span class="touch-arrow" aria-hidden="true">▶</span>
+          </button>
         </div>
-        <div class="touch-right">
-          <button id="touch-meow-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Miyavla">
-            MİYAV
+        <div class="touch-arc" role="group" aria-label="Aksiyon butonları">
+          <button id="touch-meow-btn" class="touch-btn touch-btn-meow" type="button" aria-label="Miyavla">
+            <span>MİYAV</span>
           </button>
-          <button id="touch-swipe-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Pati veya pençe at">
-            PATİ
+          <button id="touch-slam-btn" class="touch-btn touch-btn-slam" type="button" aria-label="Sert düş">
+            <span>DÜŞ ↓</span>
           </button>
-          <button id="touch-slam-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Sert düş">
-            DÜŞ ↓
+          <button id="touch-burn-btn" class="touch-btn touch-btn-burn" type="button" aria-label="Koşu patlaması ve kilo yak">
+            <span>YAK</span>
           </button>
-          <button id="touch-burn-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Koşu patlaması ve kilo yak">
-            YAK
+          <button id="touch-swipe-btn" class="touch-btn touch-btn-swipe" type="button" aria-label="Pati veya pençe at">
+            <span>PATİ</span>
           </button>
-          <button id="touch-jump-btn" class="touch-btn touch-btn-primary" type="button" aria-label="Zıpla">
-            ZIPLA
+          <button id="touch-jump-btn" class="touch-btn touch-btn-jump" type="button" aria-label="Zıpla">
+            <span>ZIPLA</span>
           </button>
         </div>
       </div>
