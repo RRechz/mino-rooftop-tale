@@ -1,0 +1,173 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — MINO: Rooftop Tale (Cross-Platform Save Sync)
+// ===============================================================
+//
+// Collection: users/{uid}/saves
+// Document ID: main (ONLY this exact document ID is accessible)
+// Access: Strictly owner-only (request.auth != null && request.auth.uid == uid)
+// Parent document users/{uid} is not required by the client and remains denied.
+//
+// Fields (SaveEnvelope — src/save/saveTypes.ts):
+//   - schemaVersion: int (required, must equal 1, immutable on update)
+//   - revision: int (required, >= 0, monotonic on update: new >= old)
+//   - updatedAt: int (required, >= 0, epoch milliseconds)
+//   - lastPlatform: string (required, enum: 'web' | 'android' | 'windows')
+//   - state: map (required, exact keys below)
+//       - endlessBestScore: int (required, 0..10000000)
+//       - unlockedCoats: list<string> (required, max 20 items, each string 1..40 chars)
+//       - selectedCoat: string (required, 1..40 chars)
+//       - muted: bool (required)
+//       - story: map (required, exact keys below)
+//           - chapterId: string (required, 1..64 chars)
+//           - checkpointId: null | string (required key; null or 1..64 chars)
+//           - weight: number (int or float, required, 0..100)
+//           - treats: int (required, 0..100000)
+//           - score: int (required, 0..10000000)
+//           - completedChapters: list<string> (required, max 20 items, each string 1..64 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Enforces exact schema: no missing required keys and no extraneous keys.
+    function hasExactKeys(mapData, allowedKeys) {
+      return mapData is map &&
+             mapData.keys().hasAll(allowedKeys) &&
+             mapData.keys().hasOnly(allowedKeys);
+    }
+
+    function isValidIntRange(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    // Deep-validates every item in a list of at most 20 elements to prevent
+    // type juggling and 1 MB string resource-exhaustion payloads inside arrays.
+    function hasOnlyValidStringsUpTo20(items, maxLen) {
+      let n = items.size();
+      return (n <= 0 || isValidNonEmptyString(items[0], maxLen)) &&
+             (n <= 1 || isValidNonEmptyString(items[1], maxLen)) &&
+             (n <= 2 || isValidNonEmptyString(items[2], maxLen)) &&
+             (n <= 3 || isValidNonEmptyString(items[3], maxLen)) &&
+             (n <= 4 || isValidNonEmptyString(items[4], maxLen)) &&
+             (n <= 5 || isValidNonEmptyString(items[5], maxLen)) &&
+             (n <= 6 || isValidNonEmptyString(items[6], maxLen)) &&
+             (n <= 7 || isValidNonEmptyString(items[7], maxLen)) &&
+             (n <= 8 || isValidNonEmptyString(items[8], maxLen)) &&
+             (n <= 9 || isValidNonEmptyString(items[9], maxLen)) &&
+             (n <= 10 || isValidNonEmptyString(items[10], maxLen)) &&
+             (n <= 11 || isValidNonEmptyString(items[11], maxLen)) &&
+             (n <= 12 || isValidNonEmptyString(items[12], maxLen)) &&
+             (n <= 13 || isValidNonEmptyString(items[13], maxLen)) &&
+             (n <= 14 || isValidNonEmptyString(items[14], maxLen)) &&
+             (n <= 15 || isValidNonEmptyString(items[15], maxLen)) &&
+             (n <= 16 || isValidNonEmptyString(items[16], maxLen)) &&
+             (n <= 17 || isValidNonEmptyString(items[17], maxLen)) &&
+             (n <= 18 || isValidNonEmptyString(items[18], maxLen)) &&
+             (n <= 19 || isValidNonEmptyString(items[19], maxLen));
+    }
+
+    function isValidStringList20(items, maxLen) {
+      return items is list &&
+             items.size() <= 20 &&
+             hasOnlyValidStringsUpTo20(items, maxLen);
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidStoryProgress(story) {
+      return hasExactKeys(story, [
+               'chapterId',
+               'checkpointId',
+               'weight',
+               'treats',
+               'score',
+               'completedChapters'
+             ]) &&
+             isValidNonEmptyString(story.chapterId, 64) &&
+             (story.checkpointId == null || isValidNonEmptyString(story.checkpointId, 64)) &&
+             (story.weight is int || story.weight is float) &&
+             story.weight >= 0 && story.weight <= 100 &&
+             isValidIntRange(story.treats, 0, 100000) &&
+             isValidIntRange(story.score, 0, 10000000) &&
+             isValidStringList20(story.completedChapters, 64);
+    }
+
+    function isValidSaveState(state) {
+      return hasExactKeys(state, [
+               'story',
+               'endlessBestScore',
+               'unlockedCoats',
+               'selectedCoat',
+               'muted'
+             ]) &&
+             isValidStoryProgress(state.story) &&
+             isValidIntRange(state.endlessBestScore, 0, 10000000) &&
+             isValidStringList20(state.unlockedCoats, 40) &&
+             isValidNonEmptyString(state.selectedCoat, 40) &&
+             state.muted is bool;
+    }
+
+    function isValidSaveEnvelope(data) {
+      return hasExactKeys(data, [
+               'schemaVersion',
+               'revision',
+               'updatedAt',
+               'lastPlatform',
+               'state'
+             ]) &&
+             data.schemaVersion is int && data.schemaVersion == 1 &&
+             data.revision is int && data.revision >= 0 &&
+             data.updatedAt is int && data.updatedAt >= 0 &&
+             data.lastPlatform is string &&
+             data.lastPlatform in ['web', 'android', 'windows'] &&
+             isValidSaveState(data.state);
+    }
+
+    // Update-only transition guard: schemaVersion is immutable and revision
+    // must be monotonic to prevent stale devices from overwriting newer saves.
+    function isValidSaveUpdate() {
+      return request.resource.data.schemaVersion == resource.data.schemaVersion &&
+             request.resource.data.revision >= resource.data.revision;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Only the exact document users/{uid}/saves/main is readable/writable.
+    match /users/{uid}/saves/main {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && isValidSaveEnvelope(request.resource.data);
+      allow update: if isOwner(uid) &&
+                       isValidSaveEnvelope(request.resource.data) &&
+                       isValidSaveUpdate();
+      allow delete: if isOwner(uid);
+    }
+
+    // Default deny all other paths, documents, and subcollections.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
