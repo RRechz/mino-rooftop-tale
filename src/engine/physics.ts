@@ -4,6 +4,7 @@ import type {
   Collectible,
   Platform,
   PlayerInputState,
+  SwipableObstacle,
   WeightTier,
   WindZone,
 } from "./types";
@@ -188,6 +189,22 @@ export interface StepCatEvents {
   bouncedAwningId: string | null;
   superBounced: boolean;
   inWindZone: boolean;
+  healedLife: boolean;
+}
+
+/**
+ * Deals damage to a cat's 9-lives pool, respecting temporary invulnerability frames.
+ */
+export function damageCat(
+  cat: CatEntity,
+  amount = 1,
+): { damaged: boolean; gameOver: boolean } {
+  if (amount <= 0 || cat.invulnTimer > 0) {
+    return { damaged: false, gameOver: false };
+  }
+  cat.lives = Math.max(0, cat.lives - amount);
+  cat.invulnTimer = PHYSICS.invulnDuration;
+  return { damaged: true, gameOver: cat.lives <= 0 };
 }
 
 export function createCat(
@@ -244,6 +261,7 @@ export function stepCatPhysics(
   collectibles: Collectible[],
   dt: number,
   windZones?: WindZone[],
+  obstacles?: SwipableObstacle[],
 ): StepCatEvents {
   const events: StepCatEvents = {
     jumped: false,
@@ -255,6 +273,7 @@ export function stepCatPhysics(
     bouncedAwningId: null,
     superBounced: false,
     inWindZone: false,
+    healedLife: false,
   };
 
   const prevGrounded = cat.grounded;
@@ -266,6 +285,15 @@ export function stepCatPhysics(
   cat.burnTimer = Math.max(0, cat.burnTimer - dt);
   cat.jumpBufferTimer = Math.max(0, cat.jumpBufferTimer - dt);
   cat.coyoteTimer = cat.grounded ? PHYSICS.coyoteDuration : Math.max(0, cat.coyoteTimer - dt);
+  cat.invulnTimer = Math.max(0, cat.invulnTimer - dt);
+  cat.healFlashTimer = Math.max(0, cat.healFlashTimer - dt);
+  cat.meowTimer = Math.max(0, cat.meowTimer - dt);
+  if (cat.meowTimer <= 0) {
+    cat.meowText = undefined;
+  }
+  cat.swipeTimer = Math.max(0, cat.swipeTimer - dt);
+  cat.swipeCooldown = Math.max(0, cat.swipeCooldown - dt);
+  cat.pettedTimer = Math.max(0, cat.pettedTimer - dt);
 
   if (input.jumpPressed) {
     cat.jumpBufferTimer = PHYSICS.jumpBufferDuration;
@@ -310,6 +338,9 @@ export function stepCatPhysics(
       );
     }
   }
+
+  // Track weight before burn dash & natural weight decay for plump weight-loss healing
+  const weightBefore = cat.weight;
 
   // Zoomies / Burn dash: spend a little energy to shed weight and burst forward
   if (input.burnPressed && cat.burnCooldown <= 0 && cat.weight >= 8) {
@@ -371,6 +402,29 @@ export function stepCatPhysics(
     (PHYSICS.passiveWeightDecayPerSec + moveEffort * PHYSICS.runWeightDecayPerSec) * dt;
   cat.weight = clampWeight(cat.weight - decay);
 
+  // Plump Weight-Loss -> Life Healing:
+  // Shedding weight while plump (>= fatBurnHealMinWeight) gradually restores missing lives!
+  if (
+    weightBefore >= PHYSICS.fatBurnHealMinWeight &&
+    cat.weight < weightBefore &&
+    cat.lives < cat.maxLives
+  ) {
+    const lost = weightBefore - cat.weight;
+    cat.fatBurnHealProgress += lost;
+    while (
+      cat.fatBurnHealProgress >= PHYSICS.fatBurnHealThreshold &&
+      cat.lives < cat.maxLives
+    ) {
+      cat.lives = Math.min(cat.maxLives, cat.lives + 1);
+      cat.fatBurnHealProgress -= PHYSICS.fatBurnHealThreshold;
+      cat.healFlashTimer = 1.4;
+      events.healedLife = true;
+    }
+    if (cat.lives >= cat.maxLives) {
+      cat.fatBurnHealProgress = 0;
+    }
+  }
+
   // Jump execution with coyote time & jump buffering
   if (cat.jumpBufferTimer > 0 && cat.coyoteTimer > 0) {
     cat.vy = -computeJumpVelocity(cat.weight);
@@ -408,6 +462,7 @@ export function stepCatPhysics(
   cat.vy = Math.min(PHYSICS.maxFallSpeed, nextVy);
 
   // Horizontal integration + solid wall collision (with ledge corner-forgiveness)
+  const prevX = cat.x;
   const prevY = cat.y;
   const forgiveness = PHYSICS.ledgeCornerForgiveness;
   cat.x += cat.vx * dt;
@@ -427,6 +482,33 @@ export function stepCatPhysics(
     }
   }
 
+  // Unbroken blocking obstacles act as horizontal barriers until swiped away
+  if (obstacles && obstacles.length > 0) {
+    const catTop = cat.y - dims.height;
+    const catBottom = cat.y;
+    for (const obs of obstacles) {
+      if (obs.broken || obs.blocksPassage === false) continue;
+      const overlapsY = catBottom > obs.y + forgiveness && catTop < obs.y + obs.height - 4;
+      if (!overlapsY) continue;
+
+      if (
+        cat.vx > 0 &&
+        cat.x + halfW > obs.x &&
+        prevX - halfW < obs.x + obs.width * 0.5
+      ) {
+        cat.x = obs.x - halfW;
+        cat.vx = 0;
+      } else if (
+        cat.vx < 0 &&
+        cat.x - halfW < obs.x + obs.width &&
+        prevX + halfW > obs.x + obs.width * 0.5
+      ) {
+        cat.x = obs.x + obs.width + halfW;
+        cat.vx = 0;
+      }
+    }
+  }
+
   // Vertical integration + landing / skylight break / awning bounce
   cat.y += cat.vy * dt;
   cat.grounded = false;
@@ -441,7 +523,10 @@ export function stepCatPhysics(
       !landingOnTop &&
       cat.vy < 0 &&
       cat.vy >= -90 &&
-      (p.kind === "roof" || p.kind === "ledge") &&
+      (p.kind === "roof" ||
+        p.kind === "ledge" ||
+        p.kind === "street" ||
+        p.kind === "interior_floor") &&
       cat.y > p.y &&
       cat.y <= p.y + forgiveness &&
       Math.abs(cat.vx) > 20;
@@ -498,6 +583,22 @@ export function stepCatPhysics(
         cat.squashY = 1 - impact * 0.28;
       }
       cat.slamming = false;
+    }
+  }
+
+  // Allow landing on top of solid unbroken obstacles (e.g. stacked crates)
+  if (obstacles && obstacles.length > 0 && !cat.grounded && cat.vy >= 0) {
+    for (const obs of obstacles) {
+      if (obs.broken || obs.blocksPassage === false) continue;
+      const overlapsX = cat.x + halfW - 4 > obs.x && cat.x - halfW + 4 < obs.x + obs.width;
+      if (!overlapsX) continue;
+      if (prevY <= obs.y + forgiveness && cat.y >= obs.y) {
+        cat.y = obs.y;
+        cat.vy = 0;
+        cat.grounded = true;
+        cat.slamming = false;
+        break;
+      }
     }
   }
 

@@ -4,6 +4,8 @@ import {
   computeJumpVelocity,
   computeWindEffectMultiplier,
   createCat,
+  damageCat,
+  getCoatSwipePower,
   getScoreMultiplier,
   getWeightTier,
   PHYSICS,
@@ -11,7 +13,13 @@ import {
   stepCounterweightLifts,
   stepPlatformTimers,
 } from "../engine/physics";
-import type { Collectible, Platform, PlayerInputState, WindZone } from "../engine/types";
+import type {
+  Collectible,
+  Platform,
+  PlayerInputState,
+  SwipableObstacle,
+  WindZone,
+} from "../engine/types";
 
 const IDLE_INPUT: PlayerInputState = {
   moveX: 0,
@@ -266,5 +274,122 @@ describe("weight-based cat physics", () => {
     stepCatPhysics(cat, { ...IDLE_INPUT, moveX: 1 }, [roof], [], 1 / 30);
     expect(cat.grounded).toBe(true);
     expect(cat.y).toBe(300);
+  });
+
+  it("initializes cats with 9 lives, respects invulnerability frames in damageCat, and signals gameOver at 0 lives", () => {
+    const cat = createCat("p1", "Mino", 100, 300, 30);
+    expect(cat.lives).toBe(9);
+    expect(cat.maxLives).toBe(9);
+
+    const firstHit = damageCat(cat, 1);
+    expect(firstHit).toEqual({ damaged: true, gameOver: false });
+    expect(cat.lives).toBe(8);
+    expect(cat.invulnTimer).toBeCloseTo(PHYSICS.invulnDuration, 3);
+
+    // Immediate second hit is ignored while i-frames are active
+    const blockedHit = damageCat(cat, 1);
+    expect(blockedHit).toEqual({ damaged: false, gameOver: false });
+    expect(cat.lives).toBe(8);
+
+    // Expire i-frames and deplete remaining lives
+    cat.invulnTimer = 0;
+    const lethalHit = damageCat(cat, 8);
+    expect(lethalHit).toEqual({ damaged: true, gameOver: true });
+    expect(cat.lives).toBe(0);
+  });
+
+  it("heals +1 life when a plump cat (weight >= 50) sheds 30 weight, while light cats shedding do NOT heal", () => {
+    const roof: Platform = { id: "heal-roof", x: 0, y: 300, width: 2000, height: 100, kind: "roof" };
+
+    // Plump cat missing 2 lives: shedding >= 30 weight via burn dashes restores +1 life
+    const plumpCat = createCat("p1", "Mino", 100, 300, 88);
+    plumpCat.grounded = true;
+    plumpCat.lives = 7;
+
+    let healedCount = 0;
+    for (let burst = 0; burst < 3; burst++) {
+      plumpCat.burnCooldown = 0;
+      const ev = stepCatPhysics(
+        plumpCat,
+        { ...IDLE_INPUT, moveX: 1, burnPressed: true },
+        [roof],
+        [],
+        1 / 60,
+      );
+      if (ev.healedLife) healedCount += 1;
+    }
+
+    expect(healedCount).toBe(1);
+    expect(plumpCat.lives).toBe(8);
+    expect(plumpCat.healFlashTimer).toBeGreaterThan(1.0);
+
+    // Light cat (weight < 50) shedding weight does NOT accumulate healing
+    const lightCat = createCat("p1", "Mino", 100, 300, 36);
+    lightCat.grounded = true;
+    lightCat.lives = 7;
+
+    for (let burst = 0; burst < 3; burst++) {
+      lightCat.burnCooldown = 0;
+      const ev = stepCatPhysics(
+        lightCat,
+        { ...IDLE_INPUT, moveX: 1, burnPressed: true },
+        [roof],
+        [],
+        1 / 60,
+      );
+      expect(ev.healedLife).toBe(false);
+    }
+    expect(lightCat.lives).toBe(7);
+    expect(lightCat.fatBurnHealProgress).toBe(0);
+  });
+
+  it("orders breed paw-swipe power cleanly (tabby > calico-mono > tuxedo > van)", () => {
+    const tabby = getCoatSwipePower("tabby");
+    const calico = getCoatSwipePower("calico-mono");
+    const tuxedo = getCoatSwipePower("tuxedo");
+    const van = getCoatSwipePower("van");
+
+    expect(tabby).toBeGreaterThan(calico);
+    expect(calico).toBeGreaterThan(tuxedo);
+    expect(tuxedo).toBeGreaterThan(van);
+    expect(tabby).toBe(3.0);
+    expect(van).toBe(1.0);
+  });
+
+  it("collides solidly with street/interior_floor platforms and blocks horizontal passage on unbroken obstacles", () => {
+    const street: Platform = { id: "st1", x: 0, y: 550, width: 600, height: 80, kind: "street" };
+    const interior: Platform = { id: "in1", x: 600, y: 550, width: 400, height: 40, kind: "interior_floor" };
+    const crate: SwipableObstacle = {
+      id: "obs-crate",
+      x: 240,
+      y: 490,
+      width: 48,
+      height: 60,
+      kind: "crate",
+      hp: 3,
+      maxHp: 3,
+      blocksPassage: true,
+    };
+
+    const cat = createCat("p1", "Mino", 190, 540, 22);
+    cat.vy = 180;
+    // Land cleanly on street
+    stepCatPhysics(cat, IDLE_INPUT, [street, interior], [], 1 / 15, undefined, [crate]);
+    expect(cat.grounded).toBe(true);
+    expect(cat.y).toBe(550);
+
+    // Run right into intact crate -> blocked before crate.x
+    for (let i = 0; i < 40; i++) {
+      stepCatPhysics(cat, { ...IDLE_INPUT, moveX: 1 }, [street, interior], [], 1 / 60, undefined, [crate]);
+    }
+    expect(cat.x).toBeLessThan(crate.x);
+
+    // Once broken, cat runs freely past crate onto interior_floor
+    crate.broken = true;
+    for (let i = 0; i < 120; i++) {
+      stepCatPhysics(cat, { ...IDLE_INPUT, moveX: 1 }, [street, interior], [], 1 / 60, undefined, [crate]);
+    }
+    expect(cat.x).toBeGreaterThan(crate.x + crate.width + 20);
+    expect(cat.grounded).toBe(true);
   });
 });

@@ -9,7 +9,11 @@ export interface TouchState {
   jump: boolean;
   burn: boolean;
   slam: boolean;
+  meow: boolean;
+  swipe: boolean;
 }
+
+export type VirtualTouchState = TouchState;
 
 export interface MenuNavState {
   up: boolean;
@@ -120,6 +124,8 @@ export class InputManager {
   private readonly keysDown = new Set<string>();
   private readonly prevJump = { p1: false, p2: false };
   private readonly prevBurn = { p1: false, p2: false };
+  private readonly prevMeow = { p1: false, p2: false };
+  private readonly prevSwipe = { p1: false, p2: false };
   private prevPause = false;
   private readonly prevMenuNav: MenuNavState = {
     up: false,
@@ -135,6 +141,8 @@ export class InputManager {
     jump: false,
     burn: false,
     slam: false,
+    meow: false,
+    swipe: false,
   };
   private connectedGamepads = 0;
   private onGamepadChange?: (count: number) => void;
@@ -177,6 +185,10 @@ export class InputManager {
 
   public setTouchButton(button: keyof TouchState, pressed: boolean): void {
     this.touch[button] = pressed;
+  }
+
+  public setTouchAction(action: keyof TouchState, pressed: boolean): void {
+    this.touch[action] = pressed;
   }
 
   public triggerInputRumble(
@@ -234,8 +246,18 @@ export class InputManager {
     burn: boolean;
     slam: boolean;
     pause: boolean;
+    meow: boolean;
+    swipe: boolean;
   } {
-    const empty = { moveX: 0, jump: false, burn: false, slam: false, pause: false };
+    const empty = {
+      moveX: 0,
+      jump: false,
+      burn: false,
+      slam: false,
+      pause: false,
+      meow: false,
+      swipe: false,
+    };
     const pads = this.pollGamepads();
     const pad = pads[index];
     if (!pad) return empty;
@@ -246,17 +268,18 @@ export class InputManager {
     if (pad.buttons[15]?.pressed) moveX = 1;
 
     const axisY = pad.axes[1] ?? 0;
-    // Standard W3C buttons: 0 = A/Cross, 1 = B/Circle, 2 = X/Square, 5 = RB/R1, 7 = RT/R2, 9 = Start
+    // Standard W3C buttons: 0 = A/Cross (Jump), 1 = B/Circle (Burn), 2 = X/Square (Swipe),
+    // 3 = Y/Triangle (Meow), 5 = RB/R1 (Burn), 7 = RT/R2 (Slam), 9 = Start (Pause)
     const jump = Boolean(pad.buttons[0]?.pressed || pad.buttons[12]?.pressed);
-    const burn = Boolean(
-      pad.buttons[1]?.pressed || pad.buttons[2]?.pressed || pad.buttons[5]?.pressed,
-    );
+    const burn = Boolean(pad.buttons[1]?.pressed || pad.buttons[5]?.pressed);
+    const swipe = Boolean(pad.buttons[2]?.pressed);
+    const meow = Boolean(pad.buttons[3]?.pressed);
     const slam = Boolean(
       pad.buttons[13]?.pressed || axisY > 0.65 || (pad.buttons[7]?.value ?? 0) > 0.5,
     );
     const pause = Boolean(pad.buttons[9]?.pressed);
 
-    return { moveX, jump, burn, slam, pause };
+    return { moveX, jump, burn, slam, pause, meow, swipe };
   }
 
   /**
@@ -314,6 +337,8 @@ export class InputManager {
     let burnHeld = gp.burn;
     let slamHeld = gp.slam;
     let pauseHeld = gp.pause;
+    let meowHeld = gp.meow;
+    let swipeHeld = gp.swipe;
 
     if (player === "p1") {
       const left =
@@ -342,21 +367,46 @@ export class InputManager {
         this.keysDown.has("KeyS") ||
         (!coopLocalKeyboard && this.keysDown.has("ArrowDown")) ||
         this.touch.slam;
+      meowHeld =
+        meowHeld ||
+        this.keysDown.has("KeyM") ||
+        this.keysDown.has("KeyQ") ||
+        this.touch.meow;
+      swipeHeld =
+        swipeHeld ||
+        this.keysDown.has("KeyF") ||
+        this.keysDown.has("KeyJ") ||
+        (!coopLocalKeyboard && this.keysDown.has("KeyX")) ||
+        this.touch.swipe;
       pauseHeld = pauseHeld || this.keysDown.has("Escape") || this.keysDown.has("KeyP");
     } else {
       const left = this.keysDown.has("ArrowLeft");
       const right = this.keysDown.has("ArrowRight");
       if (left !== right) moveX = right ? 1 : -1;
 
-      jumpHeld = jumpHeld || this.keysDown.has("ArrowUp") || this.keysDown.has("Enter");
+      jumpHeld = jumpHeld || this.keysDown.has("ArrowUp") || this.keysDown.has("Numpad0");
       burnHeld = burnHeld || this.keysDown.has("ShiftRight") || this.keysDown.has("Slash");
       slamHeld = slamHeld || this.keysDown.has("ArrowDown");
+      meowHeld =
+        meowHeld ||
+        this.keysDown.has("KeyN") ||
+        this.keysDown.has("KeyO") ||
+        this.keysDown.has("Numpad3");
+      swipeHeld =
+        swipeHeld ||
+        this.keysDown.has("KeyH") ||
+        this.keysDown.has("Enter") ||
+        this.keysDown.has("Numpad2");
     }
 
     const jumpPressed = jumpHeld && !this.prevJump[player];
     const burnPressed = burnHeld && !this.prevBurn[player];
+    const meowPressed = meowHeld && !this.prevMeow[player];
+    const swipePressed = swipeHeld && !this.prevSwipe[player];
     this.prevJump[player] = jumpHeld;
     this.prevBurn[player] = burnHeld;
+    this.prevMeow[player] = meowHeld;
+    this.prevSwipe[player] = swipeHeld;
 
     let pausePressed = false;
     if (player === "p1") {
@@ -371,6 +421,8 @@ export class InputManager {
       burnPressed,
       slamHeld,
       pausePressed,
+      meowPressed,
+      swipePressed,
     };
   }
 }

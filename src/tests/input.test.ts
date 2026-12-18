@@ -157,6 +157,84 @@ describe("gamepad input, haptics, and menu navigation", () => {
     expect(input.sample("p1", false).slamHeld).toBe(false);
   });
 
+  it("maps meow and paw swipe across keyboard (P1 & P2), W3C gamepad (X/Y/B/RB), and touch actions", () => {
+    const listeners = new Map<string, Set<(e: unknown) => void>>();
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(fn);
+      },
+      removeEventListener: (type: string, fn: (e: unknown) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+    });
+
+    const emitKey = (type: "keydown" | "keyup", code: string) => {
+      const evt = { code, target: null, preventDefault: vi.fn() };
+      for (const fn of listeners.get(type) ?? []) {
+        fn(evt);
+      }
+    };
+
+    let pads: Array<Gamepad | null> = [];
+    const input = new InputManager({ getGamepads: () => pads });
+
+    // P1 keyboard meow (KeyM) and swipe (KeyF, plus KeyX in 1P)
+    emitKey("keydown", "KeyM");
+    emitKey("keydown", "KeyF");
+    const p1Key1 = input.sample("p1", true);
+    expect(p1Key1.meowPressed).toBe(true);
+    expect(p1Key1.swipePressed).toBe(true);
+    // Edge-triggered: holding does not re-fire
+    const p1Key2 = input.sample("p1", true);
+    expect(p1Key2.meowPressed).toBe(false);
+    expect(p1Key2.swipePressed).toBe(false);
+    emitKey("keyup", "KeyM");
+    emitKey("keyup", "KeyF");
+    input.sample("p1", true);
+
+    // 1P KeyX triggers swipe, 2P ignores KeyX for P1
+    emitKey("keydown", "KeyX");
+    expect(input.sample("p1", false).swipePressed).toBe(true);
+    emitKey("keyup", "KeyX");
+    input.sample("p1", false);
+
+    // P2 local keyboard meow (KeyN/KeyO/Numpad3) and swipe (KeyH/Enter/Numpad2) without clashing with jump
+    emitKey("keydown", "KeyN");
+    emitKey("keydown", "Enter");
+    const p2Key = input.sample("p2", true);
+    expect(p2Key.meowPressed).toBe(true);
+    expect(p2Key.swipePressed).toBe(true);
+    expect(p2Key.jumpHeld).toBe(false);
+    emitKey("keyup", "KeyN");
+    emitKey("keyup", "Enter");
+    input.sample("p2", true);
+
+    // W3C Gamepad bindings: X(2) = swipe, Y(3) = meow, RB(5) = burn, A(0) = jump
+    pads = [createMockGamepad({ pressedButtons: [2, 3, 5] })];
+    const gpFrame = input.sample("p1", false);
+    expect(gpFrame.swipePressed).toBe(true);
+    expect(gpFrame.meowPressed).toBe(true);
+    expect(gpFrame.burnPressed).toBe(true);
+    expect(gpFrame.jumpPressed).toBe(false);
+
+    // Release gamepad, test touch setTouchAction for meow & swipe
+    pads = [];
+    input.sample("p1", false);
+    input.setTouchAction("meow", true);
+    input.setTouchAction("swipe", true);
+    const touchFrame = input.sample("p1", false);
+    expect(touchFrame.meowPressed).toBe(true);
+    expect(touchFrame.swipePressed).toBe(true);
+    input.setTouchAction("meow", false);
+    input.setTouchAction("swipe", false);
+    const touchReleased = input.sample("p1", false);
+    expect(touchReleased.meowPressed).toBe(false);
+    expect(touchReleased.swipePressed).toBe(false);
+
+    input.destroy();
+  });
+
   it("emits edge-triggered sampleMenuNav events from Gamepad 0 D-pad, stick, A, and B", () => {
     let pads: Array<Gamepad | null> = [
       createMockGamepad({ axes: [0, 0.8], pressedButtons: [0] }),
