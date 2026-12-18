@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Allow HTTPS for Firebase Cloud Save / Online Co-op and cleartext WebSockets
+        for same-Wi-Fi LAN Co-op relays (ws://<local-ip>:48910).
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
