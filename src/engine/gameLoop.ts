@@ -1,18 +1,27 @@
 import { SoundEngine } from "./audio";
 import { InputManager } from "./input";
 import { PALETTE } from "./palette";
-import { createCat, getScoreMultiplier, stepCatPhysics } from "./physics";
+import {
+  createCat,
+  getScoreMultiplier,
+  PHYSICS,
+  stepCatPhysics,
+  stepCounterweightLifts,
+  stepPlatformTimers,
+} from "./physics";
 import { GameRenderer } from "./renderer";
 import type {
   CatEntity,
   ChapterDefinition,
   Checkpoint,
+  CoatStyle,
   Collectible,
   GameMode,
   Particle,
   Platform,
   RuntimeStats,
   StoryBeat,
+  WindZone,
 } from "./types";
 import { createChapter1, generateEndlessSegment } from "../story/chapters";
 import type { CoopCatSnapshot, MultiplayerTransport } from "../net/transport";
@@ -52,6 +61,7 @@ export class MinoGameEngine {
 
   private chapter: ChapterDefinition = createChapter1();
   private platforms: Platform[] = [];
+  private windZones: WindZone[] = [];
   private collectibles: Collectible[] = [];
   private checkpoints: Checkpoint[] = [];
   private storyBeats: StoryBeat[] = [];
@@ -139,6 +149,7 @@ export class MinoGameEngine {
     mode: GameMode,
     options?: {
       coop?: boolean;
+      coatStyle?: CoatStyle;
       resumeFrom?: {
         checkpointId: string | null;
         weight: number;
@@ -147,7 +158,7 @@ export class MinoGameEngine {
       };
     },
   ): void {
-    this.prepareWorld(mode, Boolean(options?.coop), options?.resumeFrom);
+    this.prepareWorld(mode, Boolean(options?.coop), options?.resumeFrom, options?.coatStyle);
     this.running = true;
     this.paused = false;
     this.lastTimestamp = performance.now();
@@ -182,6 +193,7 @@ export class MinoGameEngine {
       treats: number;
       score: number;
     },
+    coatStyle?: CoatStyle,
   ): void {
     this.mode = mode;
     this.coopEnabled = coop;
@@ -192,7 +204,11 @@ export class MinoGameEngine {
 
     if (mode === "story") {
       this.chapter = createChapter1();
-      this.platforms = this.chapter.platforms.map((p) => ({ ...p }));
+      this.platforms = this.chapter.platforms.map((p) => ({
+        ...p,
+        liftConfig: p.liftConfig ? { ...p.liftConfig } : undefined,
+      }));
+      this.windZones = (this.chapter.windZones ?? []).map((z) => ({ ...z }));
       this.collectibles = this.chapter.collectibles.map((c) => ({ ...c }));
       this.checkpoints = this.chapter.checkpoints.map((cp) => ({ ...cp }));
       this.storyBeats = this.chapter.storyBeats.map((b) => ({ ...b }));
@@ -213,7 +229,7 @@ export class MinoGameEngine {
       }
 
       const startWeight = resumeFrom?.weight ?? 24;
-      this.cats = [createCat("p1", "Mino", spawnX, spawnY, startWeight)];
+      this.cats = [createCat("p1", "Mino", spawnX, spawnY, startWeight, coatStyle)];
       if (coop) {
         this.cats.push(createCat("p2", "Sora", spawnX - 52, spawnY, startWeight));
       }
@@ -234,6 +250,7 @@ export class MinoGameEngine {
       this.platforms = [
         { id: "end-start", x: -120, y: 410, width: 460, height: 480, kind: "roof", hasRailing: true, signText: "MINO" },
       ];
+      this.windZones = [];
       this.collectibles = [
         { id: "end-init-1", x: 180, y: 365, kind: "kibble", collected: false, bobOffset: 0.2 },
         { id: "end-init-2", x: 250, y: 365, kind: "kibble", collected: false, bobOffset: 0.8 },
@@ -244,7 +261,7 @@ export class MinoGameEngine {
       this.endlessSeed = 1;
       this.extendEndlessWorld();
 
-      this.cats = [createCat("p1", "Mino", 50, 410, 22)];
+      this.cats = [createCat("p1", "Mino", 50, 410, 22, coatStyle)];
       if (coop) {
         this.cats.push(createCat("p2", "Sora", -4, 410, 22));
       }
@@ -281,16 +298,19 @@ export class MinoGameEngine {
       }
 
       if (!this.paused) {
+        const p2Peek =
+          this.coopEnabled && !this.coopTransport ? this.input.sample("p2", true) : null;
         this.accumulator += rawDt;
         let firstStep = true;
         while (this.accumulator >= FIXED_DT) {
           const p1In = firstStep
             ? p1Peek
             : { ...p1Peek, jumpPressed: false, burnPressed: false, pausePressed: false };
-          const p2In =
-            this.coopEnabled && !this.coopTransport
-              ? this.input.sample("p2", true)
-              : null;
+          const p2In = p2Peek
+            ? firstStep
+              ? p2Peek
+              : { ...p2Peek, jumpPressed: false, burnPressed: false, pausePressed: false }
+            : null;
           this.stepSimulation(p1In, p2In, FIXED_DT);
           this.accumulator -= FIXED_DT;
           firstStep = false;
@@ -330,21 +350,52 @@ export class MinoGameEngine {
       const input = cat.id === "p1" ? p1Input : p2Input;
       if (!input) continue;
 
-      const ev = stepCatPhysics(cat, input, this.platforms, this.collectibles, dt);
+      const ev = stepCatPhysics(
+        cat,
+        input,
+        this.platforms,
+        this.collectibles,
+        dt,
+        this.windZones,
+      );
 
       if (ev.jumped) {
         this.sound.playJump(cat.weight);
         this.spawnBurst(cat.x, cat.y, 5, PALETTE.taupe, 90);
       }
+      if (ev.bouncedAwningId) {
+        this.sound.playJump(ev.superBounced ? 0 : Math.max(0, cat.weight - 30));
+        this.spawnBurst(
+          cat.x,
+          cat.y,
+          ev.superBounced ? 12 : 7,
+          PALETTE.taupe,
+          ev.superBounced ? 190 : 120,
+        );
+        if (ev.superBounced) {
+          this.triggerShake(0.18, 6.5);
+          this.input.triggerInputRumble(cat.id, 0.55, 0.35, 130);
+        } else {
+          this.input.triggerInputRumble(cat.id, 0.14, 0.28, 70);
+        }
+      }
       if (ev.burnedWeight) {
         this.sound.playBurn();
         this.spawnBurst(cat.x, cat.y - 12, 8, PALETTE.slate, 150);
+        this.input.triggerInputRumble(cat.id, 0.18, 0.42, 95);
       }
       if (ev.landedImpact > 0.12) {
         this.sound.playLand(ev.landedImpact, cat.weight);
         this.spawnBurst(cat.x, cat.y, Math.round(4 + ev.landedImpact * 8), PALETTE.graphite, 130);
         if (ev.landedImpact > 0.45) {
           this.triggerShake(0.16, ev.landedImpact * 7);
+        }
+        if (ev.landedImpact > 0.32 || cat.weight >= PHYSICS.heavyBreakThreshold) {
+          const weightScale = 0.35 + (cat.weight / 100) * 0.65;
+          const strong = Math.min(0.85, ev.landedImpact * weightScale * 0.85);
+          const weak = Math.min(0.55, ev.landedImpact * 0.45);
+          const durationMs = Math.round(65 + ev.landedImpact * 95);
+          this.input.triggerInputRumble(cat.id, strong, weak, durationMs);
         }
       }
       if (ev.brokePlatformIds.length > 0) {
@@ -353,6 +404,23 @@ export class MinoGameEngine {
         this.sound.playBreak();
         this.triggerShake(0.24, 9);
         this.spawnBurst(cat.x, cat.y, 14, PALETTE.ink, 210);
+        this.input.triggerInputRumble(cat.id, 0.78, 0.55, 175);
+      }
+      if (ev.inWindZone && this.particles.length < 120 && Math.random() < dt * 10) {
+        const activeZone = this.windZones.find(
+          (z) =>
+            cat.x >= z.x && cat.x <= z.x + z.width && cat.y >= z.y && cat.y - 30 <= z.y + z.height,
+        );
+        this.particles.push({
+          x: cat.x + (Math.random() - 0.5) * 70,
+          y: cat.y - 8 - Math.random() * 44,
+          vx: (activeZone?.forceX ?? 0) * 0.25,
+          vy: (activeZone?.forceY ?? 0) * 0.15 - 30,
+          radius: 1.8,
+          life: 0.28,
+          maxLife: 0.28,
+          color: PALETTE.taupe,
+        });
       }
       for (const item of ev.collected) {
         const mult = getScoreMultiplier(cat.weight);
@@ -374,6 +442,10 @@ export class MinoGameEngine {
         this.respawnCat(cat);
       }
     }
+
+    // Step weight-activated counterweight lifts and transient platform timers
+    stepCounterweightLifts(this.platforms, this.cats, dt);
+    stepPlatformTimers(this.platforms, dt);
 
     // Story mode checkpoints, environmental beats & chapter goal
     const leadCat = this.cats[0];
@@ -472,6 +544,11 @@ export class MinoGameEngine {
     guest.weight = snapshot.weight;
     guest.facing = snapshot.facing;
     guest.animState = snapshot.animState;
+    guest.grounded =
+      Math.abs(snapshot.vy) < 15 &&
+      snapshot.animState !== "jump" &&
+      snapshot.animState !== "fall" &&
+      snapshot.animState !== "slam";
   }
 
   private respawnCat(cat: CatEntity): void {

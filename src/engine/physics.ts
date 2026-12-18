@@ -1,4 +1,12 @@
-import type { CatEntity, Collectible, Platform, PlayerInputState, WeightTier } from "./types";
+import type {
+  CatEntity,
+  CoatStyle,
+  Collectible,
+  Platform,
+  PlayerInputState,
+  WeightTier,
+  WindZone,
+} from "./types";
 
 export const PHYSICS = {
   gravityBase: 1480,
@@ -13,8 +21,9 @@ export const PHYSICS = {
   jumpVelocityLight: 655,
   jumpVelocityHeavy: 415,
   jumpCutMultiplier: 0.48,
-  coyoteDuration: 0.11,
-  jumpBufferDuration: 0.12,
+  coyoteDuration: 0.13,
+  jumpBufferDuration: 0.14,
+  ledgeCornerForgiveness: 10,
   passiveWeightDecayPerSec: 0.85,
   runWeightDecayPerSec: 1.8,
   burnDashWeightCost: 11,
@@ -24,6 +33,15 @@ export const PHYSICS = {
   kibbleWeightGain: 5,
   canWeightGain: 18,
   heavyBreakThreshold: 68,
+  awningBounceLight: 820,
+  awningBounceHeavy: 390,
+  awningSlamSuperBounce: 940,
+  liftMoveSpeed: 120,
+  liftReturnSpeed: 95,
+  windHeavyGroundGrip: 140,
+  windGroundVelocityScale: 0.55,
+  windMaxGroundDrift: 420,
+  windMaxUpdraftSpeed: 720,
   fallResetY: 980,
 } as const;
 
@@ -80,6 +98,46 @@ export function computeGravity(weight: number): number {
   return PHYSICS.gravityBase + PHYSICS.gravityHeavyBonus * t;
 }
 
+/**
+ * Scales wind push/updraft inversely with cat weight:
+ * - Light (0-34%): strong push / updraft (1.0 -> 0.80)
+ * - Normal (35-67%): moderate drift (0.58 -> 0.28)
+ * - Heavy (>=68%): resists wind strongly (0.12 -> 0.04)
+ */
+export function computeWindEffectMultiplier(weight: number): number {
+  const w = clampWeight(weight);
+  if (w < 35) {
+    return 1.0 - (w / 35) * 0.2;
+  }
+  if (w < PHYSICS.heavyBreakThreshold) {
+    const t = (w - 35) / (PHYSICS.heavyBreakThreshold - 35);
+    return 0.58 - t * 0.3;
+  }
+  const t = (w - PHYSICS.heavyBreakThreshold) / (100 - PHYSICS.heavyBreakThreshold);
+  return 0.12 - t * 0.08;
+}
+
+/**
+ * Computes upward bounce velocity when landing on a market awning.
+ * Lighter cats rebound high; heavy cats compress it for a modest hop,
+ * unless they slam down to trigger a dramatic super bounce!
+ */
+export function computeAwningBounceVelocity(
+  weight: number,
+  slamming: boolean,
+  bounceFactor = 1,
+): number {
+  const t = clampWeight(weight) / 100;
+  const scale = Math.max(0.25, bounceFactor);
+  if (slamming) {
+    return (PHYSICS.awningSlamSuperBounce + t * 140) * scale;
+  }
+  const base =
+    PHYSICS.awningBounceLight -
+    (PHYSICS.awningBounceLight - PHYSICS.awningBounceHeavy) * Math.pow(t, 1.1);
+  return base * scale;
+}
+
 export interface StepCatEvents {
   jumped: boolean;
   landedImpact: number; // 0 if didn't land, otherwise impact intensity 0..1
@@ -87,6 +145,9 @@ export interface StepCatEvents {
   brokePlatformIds: string[];
   collected: Collectible[];
   fellOut: boolean;
+  bouncedAwningId: string | null;
+  superBounced: boolean;
+  inWindZone: boolean;
 }
 
 export function createCat(
@@ -95,11 +156,12 @@ export function createCat(
   x: number,
   y: number,
   weight = 22,
+  coatStyle?: CoatStyle,
 ): CatEntity {
   return {
     id,
     name,
-    coatStyle: id === "p1" ? "tuxedo" : "calico-mono",
+    coatStyle: coatStyle ?? (id === "p1" ? "tuxedo" : "calico-mono"),
     x,
     y,
     vx: 0,
@@ -125,6 +187,7 @@ export function stepCatPhysics(
   platforms: Platform[],
   collectibles: Collectible[],
   dt: number,
+  windZones?: WindZone[],
 ): StepCatEvents {
   const events: StepCatEvents = {
     jumped: false,
@@ -133,6 +196,9 @@ export function stepCatPhysics(
     brokePlatformIds: [],
     collected: [],
     fellOut: false,
+    bouncedAwningId: null,
+    superBounced: false,
+    inWindZone: false,
   };
 
   const prevGrounded = cat.grounded;
@@ -147,6 +213,46 @@ export function stepCatPhysics(
 
   if (input.jumpPressed) {
     cat.jumpBufferTimer = PHYSICS.jumpBufferDuration;
+  }
+
+  // Sample overlapping wind zones for this cat
+  let windAccX = 0;
+  let windAccY = 0;
+  if (windZones && windZones.length > 0) {
+    const catLeft = cat.x - halfW;
+    const catRight = cat.x + halfW;
+    const catTop = cat.y - dims.height;
+    const catBottom = cat.y;
+    for (const zone of windZones) {
+      if (
+        catRight > zone.x &&
+        catLeft < zone.x + zone.width &&
+        catBottom > zone.y &&
+        catTop < zone.y + zone.height
+      ) {
+        windAccX += zone.forceX;
+        windAccY += zone.forceY;
+        events.inWindZone = true;
+      }
+    }
+  }
+  const windMult = events.inWindZone ? computeWindEffectMultiplier(cat.weight) : 0;
+  const effWindX = windAccX * windMult;
+  const effWindY = windAccY * windMult;
+
+  let windGroundVx = 0;
+  if (events.inWindZone && Math.abs(effWindX) > 0.01) {
+    if (cat.weight >= PHYSICS.heavyBreakThreshold) {
+      const excess = Math.max(0, Math.abs(effWindX) - PHYSICS.windHeavyGroundGrip);
+      windGroundVx =
+        Math.sign(effWindX) *
+        Math.min(PHYSICS.windMaxGroundDrift, excess * PHYSICS.windGroundVelocityScale);
+    } else {
+      windGroundVx = Math.max(
+        -PHYSICS.windMaxGroundDrift,
+        Math.min(PHYSICS.windMaxGroundDrift, effWindX * PHYSICS.windGroundVelocityScale),
+      );
+    }
   }
 
   // Zoomies / Burn dash: spend a little energy to shed weight and burst forward
@@ -170,20 +276,36 @@ export function stepCatPhysics(
   const accel = cat.grounded ? PHYSICS.groundAccel : PHYSICS.airAccel;
   if (cat.burnTimer <= 0) {
     if (Math.abs(input.moveX) > 0.08) {
-      const targetVx = input.moveX * maxSpeed;
+      const targetVx = cat.grounded ? input.moveX * maxSpeed + windGroundVx : input.moveX * maxSpeed;
       const delta = targetVx - cat.vx;
       const step = Math.sign(delta) * Math.min(Math.abs(delta), accel * dt);
       cat.vx += step;
+      if (!cat.grounded && Math.abs(effWindX) > 0.01) {
+        cat.vx = Math.max(-640, Math.min(640, cat.vx + effWindX * dt));
+      }
       cat.facing = input.moveX > 0 ? 1 : -1;
     } else if (cat.grounded) {
-      const friction = PHYSICS.groundFriction * dt;
-      if (Math.abs(cat.vx) <= friction) {
-        cat.vx = 0;
+      if (Math.abs(windGroundVx) > 0.01) {
+        const delta = windGroundVx - cat.vx;
+        const rate =
+          Math.sign(delta) === Math.sign(windGroundVx)
+            ? Math.abs(effWindX)
+            : PHYSICS.groundFriction;
+        const step = Math.sign(delta) * Math.min(Math.abs(delta), rate * dt);
+        cat.vx += step;
       } else {
-        cat.vx -= Math.sign(cat.vx) * friction;
+        const friction = PHYSICS.groundFriction * dt;
+        if (Math.abs(cat.vx) <= friction) {
+          cat.vx = 0;
+        } else {
+          cat.vx -= Math.sign(cat.vx) * friction;
+        }
       }
     } else {
       cat.vx *= Math.max(0, 1 - 1.6 * dt);
+      if (Math.abs(effWindX) > 0.01) {
+        cat.vx = Math.max(-640, Math.min(640, cat.vx + effWindX * dt));
+      }
     }
   }
 
@@ -216,18 +338,28 @@ export function stepCatPhysics(
     cat.vy = Math.max(cat.vy, PHYSICS.slamSpeed);
   }
 
-  // Apply gravity
+  // Apply gravity + vertical wind (updrafts / downdrafts)
   const gravity = computeGravity(cat.weight);
-  cat.vy = Math.min(PHYSICS.maxFallSpeed, cat.vy + gravity * dt);
+  const netVerticalAccel = gravity + effWindY;
+  if (cat.grounded && netVerticalAccel < 0) {
+    cat.grounded = false;
+    cat.coyoteTimer = 0;
+  }
+  let nextVy = cat.vy + netVerticalAccel * dt;
+  if (netVerticalAccel < 0 && nextVy < -PHYSICS.windMaxUpdraftSpeed) {
+    nextVy = Math.min(cat.vy, -PHYSICS.windMaxUpdraftSpeed);
+  }
+  cat.vy = Math.min(PHYSICS.maxFallSpeed, nextVy);
 
-  // Horizontal integration + solid wall collision
+  // Horizontal integration + solid wall collision (with ledge corner-forgiveness)
   const prevY = cat.y;
+  const forgiveness = PHYSICS.ledgeCornerForgiveness;
   cat.x += cat.vx * dt;
   for (const p of platforms) {
-    if (p.broken || p.kind === "bridge") continue;
+    if (p.broken || p.kind === "bridge" || p.kind === "awning" || p.kind === "lift") continue;
     const catTop = cat.y - dims.height;
     const catBottom = cat.y;
-    const overlapsY = catBottom > p.y + 6 && catTop < p.y + p.height - 4;
+    const overlapsY = catBottom > p.y + forgiveness && catTop < p.y + p.height - 4;
     if (!overlapsY) continue;
 
     if (cat.vx > 0 && cat.x + halfW > p.x && cat.x - halfW < p.x) {
@@ -239,7 +371,7 @@ export function stepCatPhysics(
     }
   }
 
-  // Vertical integration + landing / skylight break
+  // Vertical integration + landing / skylight break / awning bounce
   cat.y += cat.vy * dt;
   cat.grounded = false;
 
@@ -248,9 +380,42 @@ export function stepCatPhysics(
     const overlapsX = cat.x + halfW - 4 > p.x && cat.x - halfW + 4 < p.x + p.width;
     if (!overlapsX) continue;
 
-    const landingOnTop = cat.vy >= 0 && prevY <= p.y + 10 && cat.y >= p.y;
-    if (landingOnTop) {
-      const impactSpeed = cat.vy;
+    const landingOnTop = cat.vy >= 0 && prevY <= p.y + forgiveness && cat.y >= p.y;
+    const cornerStepUp =
+      !landingOnTop &&
+      cat.vy < 0 &&
+      cat.vy >= -90 &&
+      (p.kind === "roof" || p.kind === "ledge") &&
+      cat.y > p.y &&
+      cat.y <= p.y + forgiveness &&
+      Math.abs(cat.vx) > 20;
+
+    if (landingOnTop || cornerStepUp) {
+      const impactSpeed = Math.max(0, cat.vy);
+
+      if (p.kind === "awning") {
+        const wasSlamming = cat.slamming;
+        const bounceVel = computeAwningBounceVelocity(
+          cat.weight,
+          wasSlamming,
+          p.bounceFactor ?? 1,
+        );
+        cat.y = p.y;
+        cat.vy = -bounceVel;
+        cat.grounded = false;
+        cat.coyoteTimer = 0;
+        cat.jumpBufferTimer = 0;
+        cat.slamming = false;
+        cat.squashX = wasSlamming ? 0.68 : 0.78;
+        cat.squashY = wasSlamming ? 1.38 : 1.26;
+        p.bounceCompression = wasSlamming
+          ? 1
+          : Math.min(1, 0.35 + (clampWeight(cat.weight) / 100) * 0.65);
+        events.bouncedAwningId = p.id;
+        events.superBounced = wasSlamming;
+        break;
+      }
+
       const canBreakFragile =
         p.kind === "fragile" &&
         (cat.weight >= PHYSICS.heavyBreakThreshold || (cat.slamming && cat.weight >= 45));
@@ -316,4 +481,203 @@ export function stepCatPhysics(
   }
 
   return events;
+}
+
+function findCatsOnLiftMap(platforms: Platform[], cats: CatEntity[]): Map<string, CatEntity[]> {
+  const map = new Map<string, CatEntity[]>();
+  const lifts = platforms.filter((p) => !p.broken && p.kind === "lift");
+  for (const lift of lifts) {
+    map.set(lift.id, []);
+  }
+
+  for (const cat of cats) {
+    if (cat.vy < -20) continue;
+    if (!cat.grounded && cat.vy > 40) continue;
+    const dims = getCatDimensions(cat.weight);
+    const halfW = dims.width / 2;
+    let bestLift: Platform | null = null;
+    let bestDist = Infinity;
+    for (const lift of lifts) {
+      const overlapsX = cat.x + halfW - 4 > lift.x && cat.x - halfW + 4 < lift.x + lift.width;
+      const nearTop = Math.abs(cat.y - lift.y) <= 10;
+      if (overlapsX && nearTop) {
+        const dist = Math.abs(cat.x - (lift.x + lift.width * 0.5));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestLift = lift;
+        }
+      }
+    }
+    if (bestLift) {
+      map.get(bestLift.id)?.push(cat);
+    }
+  }
+
+  return map;
+}
+
+function applyLiftOffset(
+  platform: Platform,
+  nextOffset: number,
+  riders: CatEntity[],
+  allCats: CatEntity[],
+): void {
+  const cfg = platform.liftConfig;
+  if (!cfg) return;
+  const oldY = platform.y;
+  cfg.currentOffset = nextOffset;
+  const newY = cfg.restY + nextOffset;
+  const deltaY = newY - oldY;
+  platform.y = newY;
+
+  if (Math.abs(deltaY) < 1e-6) return;
+
+  const moved = new Set<CatEntity>();
+  for (const rider of riders) {
+    rider.y += deltaY;
+    moved.add(rider);
+  }
+
+  // If the lift rose upward into a falling/hovering cat, scoop it smoothly onto the deck
+  if (deltaY < 0) {
+    for (const cat of allCats) {
+      if (moved.has(cat) || cat.vy < 0) continue;
+      const dims = getCatDimensions(cat.weight);
+      const halfW = dims.width / 2;
+      const overlapsX =
+        cat.x + halfW - 4 > platform.x && cat.x - halfW + 4 < platform.x + platform.width;
+      if (overlapsX && cat.y >= newY && cat.y <= oldY + 8) {
+        cat.y = newY;
+        cat.vy = 0;
+        cat.grounded = true;
+      }
+    }
+  }
+}
+
+/**
+ * Steps weight-activated counterweight lift platforms and paired seesaw lifts.
+ * Supports 1P heavy-cat puzzles and 2P Co-op combined-weight / linked counterweight puzzles.
+ */
+export function stepCounterweightLifts(
+  platforms: Platform[],
+  cats: CatEntity[],
+  dt: number,
+): void {
+  if (dt <= 0) return;
+
+  const byId = new Map<string, Platform>();
+  const lifts: Platform[] = [];
+  for (const p of platforms) {
+    byId.set(p.id, p);
+    if (!p.broken && p.kind === "lift" && p.liftConfig) {
+      if (p.liftConfig.currentOffset === undefined) {
+        p.liftConfig.currentOffset = p.y - p.liftConfig.restY;
+      }
+      lifts.push(p);
+    }
+  }
+  if (lifts.length === 0) return;
+
+  const ridersByLift = findCatsOnLiftMap(platforms, cats);
+  const weightOn = (id: string): number =>
+    (ridersByLift.get(id) ?? []).reduce((sum, c) => sum + c.weight, 0);
+
+  const processed = new Set<string>();
+
+  // Process linked pairs first so platform array order does not matter
+  for (const primary of lifts) {
+    if (processed.has(primary.id)) continue;
+    const cfgA = primary.liftConfig;
+    if (!cfgA?.linkedPlatformId) continue;
+
+    const paired = byId.get(cfgA.linkedPlatformId);
+    if (!paired || paired.id === primary.id || paired.broken || processed.has(paired.id)) {
+      continue;
+    }
+
+    const travelA = cfgA.loweredY - cfgA.restY;
+    if (Math.abs(travelA) < 0.001) continue;
+
+    if (!paired.liftConfig) {
+      paired.liftConfig = {
+        restY: paired.y,
+        loweredY: paired.y + travelA,
+        triggerWeight: cfgA.triggerWeight,
+        currentOffset: 0,
+      };
+    } else if (paired.liftConfig.currentOffset === undefined) {
+      paired.liftConfig.currentOffset = paired.y - paired.liftConfig.restY;
+    }
+
+    const cfgB = paired.liftConfig;
+    const travelB =
+      Math.abs(cfgB.loweredY - cfgB.restY) > 0.001 ? cfgB.loweredY - cfgB.restY : travelA;
+
+    const wA = weightOn(primary.id);
+    const wB = weightOn(paired.id);
+    const mutual = cfgB.linkedPlatformId === primary.id;
+
+    let targetOffsetA = 0;
+    if (mutual) {
+      if (wA >= cfgA.triggerWeight && wA > wB) {
+        targetOffsetA = travelA;
+      } else if (wB >= cfgB.triggerWeight && wB > wA) {
+        targetOffsetA = -travelA;
+      }
+    } else {
+      if (wA >= cfgA.triggerWeight) {
+        targetOffsetA = travelA;
+      } else if (wB > 0 && cfgB.triggerWeight > 0 && wB >= cfgB.triggerWeight) {
+        targetOffsetA = -travelA;
+      }
+    }
+
+    const curA = cfgA.currentOffset ?? 0;
+    const speed = targetOffsetA === 0 ? PHYSICS.liftReturnSpeed : PHYSICS.liftMoveSpeed;
+    const diffA = targetOffsetA - curA;
+    const nextOffsetA = curA + Math.sign(diffA) * Math.min(Math.abs(diffA), speed * dt);
+
+    const ratio = nextOffsetA / travelA;
+    const nextOffsetB = -ratio * travelB;
+
+    applyLiftOffset(primary, nextOffsetA, ridersByLift.get(primary.id) ?? [], cats);
+    applyLiftOffset(paired, nextOffsetB, ridersByLift.get(paired.id) ?? [], cats);
+
+    processed.add(primary.id);
+    processed.add(paired.id);
+  }
+
+  // Process standalone lifts
+  for (const lift of lifts) {
+    if (processed.has(lift.id)) continue;
+    const cfg = lift.liftConfig;
+    if (!cfg) continue;
+
+    const w = weightOn(lift.id);
+    const travel = cfg.loweredY - cfg.restY;
+    const targetOffset = w >= cfg.triggerWeight ? travel : 0;
+    const cur = cfg.currentOffset ?? 0;
+    const speed = targetOffset === 0 ? PHYSICS.liftReturnSpeed : PHYSICS.liftMoveSpeed;
+    const diff = targetOffset - cur;
+    const nextOffset = cur + Math.sign(diff) * Math.min(Math.abs(diff), speed * dt);
+
+    applyLiftOffset(lift, nextOffset, ridersByLift.get(lift.id) ?? [], cats);
+    processed.add(lift.id);
+  }
+}
+
+/**
+ * Decays transient platform visual timers (fragile skylight breakTimer & awning bounceCompression).
+ */
+export function stepPlatformTimers(platforms: Platform[], dt: number): void {
+  if (dt <= 0) return;
+  for (const p of platforms) {
+    if (p.breakTimer !== undefined && p.breakTimer > 0) {
+      p.breakTimer = Math.max(0, p.breakTimer - dt);
+    }
+    if (p.bounceCompression !== undefined && p.bounceCompression > 0) {
+      p.bounceCompression = Math.max(0, p.bounceCompression - dt * 4);
+    }
+  }
 }
