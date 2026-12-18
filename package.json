@@ -1,0 +1,19 @@
+{
+  "name": "mino-rooftop-tale",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mino: Rooftop Tale — Minimalist monochrome weight-based rooftop cat adventure (Web, Android, Windows).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.1.1"
+  }
+}

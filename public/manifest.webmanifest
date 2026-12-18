@@ -1,0 +1,10 @@
+{
+  "name": "MINO — Rooftop Tale",
+  "short_name": "MINO",
+  "description": "Minimalist monochrome rooftop cat platformer with weight physics, story mode, gamepad and co-op.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#F6F4EE",
+  "theme_color": "#F6F4EE"
+}
