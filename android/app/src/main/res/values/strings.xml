@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MINO — Rooftop Tale</string>
+
+    <!--
+        Google Play Games Services v2 Project ID (numeric, from Google Play Console).
+        Leave as placeholder "000000000000" for local offline builds — PlayGamesBridge
+        automatically falls back safely without crashing until configured.
+    -->
+    <string name="game_services_project_id" translatable="false">000000000000</string>
+
+    <!-- Optional OAuth 2.0 Web Client ID for Firebase Auth server-side Play Games linking -->
+    <string name="play_games_web_client_id" translatable="false"></string>
+
+    <!-- Native Android share sheet labels for Co-op invites -->
+    <string name="share_invite_chooser_title">MINO Co-op Daveti Paylaş / Share Invite</string>
+    <string name="share_invite_subject">MINO — Rooftop Tale Co-op</string>
+    <string name="share_invite_body">MINO: Rooftop Tale Co-op odasına katıl! Oda kodu: %1$s\n%2$s</string>
+</resources>

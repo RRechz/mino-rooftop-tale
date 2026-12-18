@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Exact 6-color warm monochrome palette for MINO: Rooftop Tale -->
+    <color name="mino_cream">#F6F4EE</color>
+    <color name="mino_mist">#E6E1D7</color>
+    <color name="mino_taupe">#BEBBAD</color>
+    <color name="mino_slate">#777777</color>
+    <color name="mino_graphite">#333333</color>
+    <color name="mino_ink">#111111</color>
+</resources>

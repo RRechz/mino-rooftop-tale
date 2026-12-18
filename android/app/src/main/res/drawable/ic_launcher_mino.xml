@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Warm Cream Rounded Tile -->
+    <path
+        android:fillColor="#F6F4EE"
+        android:strokeColor="#111111"
+        android:strokeWidth="14"
+        android:pathData="M128,20 L384,20 C443.6,20 492,68.4 492,128 L492,384 C492,443.6 443.6,492 384,492 L128,492 C68.4,492 20,443.6 20,384 L20,128 C20,68.4 68.4,20 128,20 Z" />
+
+    <!-- Mist Moon Backdrop -->
+    <path
+        android:fillColor="#E6E1D7"
+        android:pathData="M366,74 A54,54 0 1,0 366,182 A54,54 0 1,0 366,74 Z" />
+
+    <!-- Rooftop Ledge -->
+    <path
+        android:fillColor="#333333"
+        android:pathData="M52,384 L460,384 L460,404 L52,404 Z" />
+
+    <!-- Curled Tail -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#111111"
+        android:strokeWidth="26"
+        android:strokeLineCap="round"
+        android:pathData="M326,364 C386,364 412,316 396,272 C386,244 356,240 348,258" />
+
+    <!-- Tuxedo Cat Body -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M150,382 C142,302 174,244 246,244 C318,244 350,302 342,382 Z" />
+
+    <!-- Cream Chest Bib -->
+    <path
+        android:fillColor="#F6F4EE"
+        android:pathData="M210,264 C210,264 246,278 282,264 L274,376 C264,382 228,382 218,376 Z" />
+
+    <!-- Ears -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M168,192 L152,104 L224,146 Z" />
+    <path
+        android:fillColor="#BEBBAD"
+        android:pathData="M174,176 L166,126 L208,152 Z" />
+    <path
+        android:fillColor="#111111"
+        android:pathData="M324,192 L340,104 L268,146 Z" />
+    <path
+        android:fillColor="#BEBBAD"
+        android:pathData="M318,176 L326,126 L284,152 Z" />
+
+    <!-- Geometric Head -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M246,128 C298,128 340,162 340,204 C340,246 298,280 246,280 C194,280 152,246 152,204 C152,162 194,128 246,128 Z" />
+
+    <!-- Lower Tuxedo Muzzle Mask -->
+    <path
+        android:fillColor="#F6F4EE"
+        android:pathData="M166,226 C188,214 222,204 246,204 C270,204 304,214 326,226 C318,262 286,280 246,280 C206,280 174,262 166,226 Z" />
+
+    <!-- Eyes -->
+    <path
+        android:fillColor="#F6F4EE"
+        android:pathData="M206,176 A18,20 0 1,0 206,216 A18,20 0 1,0 206,176 Z" />
+    <path
+        android:fillColor="#F6F4EE"
+        android:pathData="M286,176 A18,20 0 1,0 286,216 A18,20 0 1,0 286,176 Z" />
+    <path
+        android:fillColor="#111111"
+        android:pathData="M210,189 A9,9 0 1,0 210,207 A9,9 0 1,0 210,189 Z" />
+    <path
+        android:fillColor="#111111"
+        android:pathData="M282,189 A9,9 0 1,0 282,207 A9,9 0 1,0 282,189 Z" />
+
+    <!-- Nose -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M236,222 L256,222 L246,234 Z" />
+</vector>
