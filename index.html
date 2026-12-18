@@ -11,6 +11,7 @@
       name="description"
       content="Mino: Rooftop Tale — Yemek istiyorum. Ama o zaman zıplayamıyorum. Web, Android ve Windows için minimalist kedi platform oyunu."
     />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <title>MINO — Rooftop Tale</title>
   </head>
@@ -50,6 +51,16 @@
             <span id="treat-count" class="tabular">× 0</span>
           </div>
           <span id="score-readout" class="score-readout tabular">0</span>
+          <button
+            id="ambient-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Gece rüzgarı ambiyansını aç veya kapat"
+            aria-pressed="false"
+            title="Ambiyans"
+          >
+            <span id="ambient-icon" aria-hidden="true">≈</span>
+          </button>
           <button id="mute-btn" class="icon-btn" type="button" aria-label="Sesi aç veya kapat" title="Ses">
             <span id="mute-icon">♪</span>
           </button>
@@ -71,6 +82,9 @@
           <button id="touch-right-btn" class="touch-btn" type="button" aria-label="Sağa git">→</button>
         </div>
         <div class="touch-right">
+          <button id="touch-slam-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Sert düş">
+            DÜŞ ↓
+          </button>
           <button id="touch-burn-btn" class="touch-btn touch-btn-secondary" type="button" aria-label="Koşu patlaması ve kilo yak">
             YAK
           </button>
@@ -85,7 +99,7 @@
         <div class="sheet-card">
           <div class="sheet-header">
             <div>
-              <p class="eyebrow">ROOFTOP TALE · PROTOTİP v0.1</p>
+              <p class="eyebrow">ROOFTOP TALE · SUSKUN ŞEHİR VE SON FENER</p>
               <h1 id="overlay-title" class="game-title">MINO</h1>
               <p id="overlay-subtitle" class="game-tagline">Yemek istiyorum. Ama o zaman zıplayamıyorum.</p>
             </div>
@@ -103,13 +117,25 @@
               <strong id="resume-label">Kaldığın yer hazır</strong>
               <p id="resume-detail" class="muted"></p>
             </div>
-            <button id="resume-btn" class="btn btn-primary" type="button">Devam Et</button>
+            <button id="resume-btn" class="btn btn-primary btn-sm" type="button">Devam Et</button>
+          </div>
+
+          <!-- Chapter Selection & Coat Wardrobe -->
+          <div class="selector-shelf">
+            <div class="selector-group">
+              <span class="selector-label">BÖLÜM SEÇİMİ</span>
+              <div id="chapter-picker" class="pill-row" role="group" aria-label="Bölüm seçimi"></div>
+            </div>
+            <div class="selector-group">
+              <span class="selector-label">TÜY GARDIROBU</span>
+              <div id="coat-picker" class="pill-row" role="group" aria-label="Tüy stili seçimi"></div>
+            </div>
           </div>
 
           <div class="menu-grid">
             <button id="start-story-btn" class="btn btn-primary" type="button">
               <span>Hikaye Modu</span>
-              <small>Bölüm 1: Sessiz Çatılar</small>
+              <small id="start-story-sub">Bölüm 01: Sessiz Çatılar</small>
             </button>
             <button id="start-endless-btn" class="btn btn-secondary" type="button">
               <span>Sonsuz Çatılar</span>
@@ -117,11 +143,11 @@
             </button>
             <button id="start-local-coop-btn" class="btn btn-secondary" type="button">
               <span>2 Oyunculu Co-op (Yerel)</span>
-              <small>Mino + Sora · Hikayeyi birlikte oyna</small>
+              <small id="start-coop-sub">Mino + Sora · Hikayeyi birlikte oyna</small>
             </button>
             <button id="open-online-btn" class="btn btn-outline" type="button">
               <span>Online / LAN &amp; Play Games</span>
-              <small>Oda kodu, LAN ve bulut kayıt durumu</small>
+              <small>Oda kodu, LAN, WebRTC ve bulut kayıt</small>
             </button>
           </div>
 
@@ -133,11 +159,39 @@
             </div>
             <div class="sub-grid">
               <div class="sub-box">
-                <h3>Oda / LAN Eşleştirme</h3>
-                <p class="muted">
-                  Firebase Online oda veya aynı Wi-Fi LAN oturumu mimarisi hazır. Çevrimdışı testte yerel
-                  simüle oda açılır.
-                </p>
+                <h3>Oda / LAN / Online Eşleştirme</h3>
+                <div class="segmented-control" role="group" aria-label="Bağlantı modu">
+                  <button
+                    id="mode-local-btn"
+                    class="seg-btn is-selected"
+                    type="button"
+                    data-transport="local-sim"
+                  >
+                    Yerel Test
+                  </button>
+                  <button id="mode-lan-btn" class="seg-btn" type="button" data-transport="lan">
+                    Aynı Wi-Fi LAN
+                  </button>
+                  <button id="mode-firebase-btn" class="seg-btn" type="button" data-transport="firebase">
+                    Online WebRTC
+                  </button>
+                </div>
+
+                <div id="lan-config-row" class="lan-config hidden">
+                  <label class="field-label" for="lan-url-input">LAN Relay WebSocket Adresi</label>
+                  <input
+                    id="lan-url-input"
+                    class="text-input text-input-url"
+                    type="text"
+                    value="ws://localhost:48910"
+                    placeholder="ws://192.168.1.x:48910"
+                    aria-label="LAN relay WebSocket adresi"
+                  />
+                  <p id="lan-ip-hint" class="hint-note">
+                    Aynı Wi-Fi için sunucu makinede <code>npm run lan-relay</code> çalıştırın.
+                  </p>
+                </div>
+
                 <div class="row-actions">
                   <input
                     id="room-code-input"
@@ -149,27 +203,47 @@
                   />
                   <button id="host-room-btn" class="btn btn-primary btn-sm" type="button">Oda Kur</button>
                   <button id="join-room-btn" class="btn btn-secondary btn-sm" type="button">Katıl</button>
+                  <button id="share-invite-btn" class="btn btn-outline btn-sm" type="button">Davet Paylaş</button>
                 </div>
-                <p id="net-status" class="status-note">Durum: Yerel hazır (Firebase / LAN yapılandırması .env ile bağlanır)</p>
+                <p id="net-status" class="status-note">
+                  Durum: Yerel test odası hazır. Aynı Wi-Fi için LAN, internet için Online WebRTC seçin.
+                </p>
               </div>
 
               <div class="sub-box">
-                <h3>Çapraz Platform Kayıt &amp; Play Games</h3>
+                <div class="sub-box-head">
+                  <h3>Çapraz Platform Kayıt &amp; Play Games</h3>
+                  <span id="pending-sync-badge" class="badge-chip hidden">BULUT BEKLİYOR</span>
+                </div>
                 <p id="save-sync-status" class="muted">
                   Yerel kayıt aktif. Firebase Auth + Firestore ve Android Play Games v2 köprüsü adaptörleri hazır.
                 </p>
                 <div class="row-actions">
                   <button id="export-save-btn" class="btn btn-outline btn-sm" type="button">Kaydı Kopyala (JSON)</button>
+                  <button id="import-save-btn" class="btn btn-outline btn-sm" type="button">Kaydı İçe Aktar (JSON)</button>
                   <button id="reset-save-btn" class="btn btn-outline btn-sm" type="button">Kaydı Sıfırla</button>
+                </div>
+                <div id="import-save-drawer" class="import-drawer hidden">
+                  <textarea
+                    id="import-save-input"
+                    class="json-textarea"
+                    rows="3"
+                    placeholder="Dışa aktarılan kayıt JSON metnini buraya yapıştırın..."
+                    aria-label="İçe aktarılacak kayıt JSON metni"
+                  ></textarea>
+                  <div class="row-actions">
+                    <button id="apply-import-btn" class="btn btn-primary btn-sm" type="button">Birleştir &amp; Uygula</button>
+                    <button id="cancel-import-btn" class="btn btn-outline btn-sm" type="button">Vazgeç</button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
           <footer class="controls-strip">
-            <span><strong>Klavye:</strong> A/D veya ←/→ · Boşluk/W Zıpla · Shift Kilo Yak · S/↓ Sert Düş</span>
+            <span><strong>Klavye:</strong> A/D veya ←/→ · Boşluk/W Zıpla · Shift Kilo Yak · S/↓ Sert Düş · F11 Tam Ekran</span>
             <span><strong>P2 Co-op:</strong> Oklar + Enter/Sağ Shift veya 2. Gamepad</span>
-            <span><strong>Gamepad:</strong> Sol Çubuk/D-Pad · A/× Zıpla · B/○ Yak · Start Duraklat</span>
+            <span><strong>Gamepad:</strong> Sol Çubuk/D-Pad (Menü + Oyun) · A/× Zıpla/Onay · B/○ Yak/Geri · Start Duraklat</span>
           </footer>
         </div>
       </section>

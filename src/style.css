@@ -147,7 +147,7 @@ body,
 .hud-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .treat-counter {
@@ -168,7 +168,7 @@ body,
   font-size: 13px;
   font-weight: 700;
   color: var(--slate);
-  min-width: 48px;
+  min-width: 44px;
   text-align: right;
 }
 
@@ -183,12 +183,23 @@ body,
   color: var(--ink);
   cursor: pointer;
   font-size: 16px;
-  transition: background 140ms ease, border-color 140ms ease;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .icon-btn:hover {
   background: var(--mist);
   border-color: var(--ink);
+}
+
+.icon-btn.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+
+.icon-btn.is-active:hover {
+  background: var(--graphite);
+  border-color: var(--graphite);
 }
 
 .pause-bars {
@@ -253,21 +264,21 @@ body,
 .touch-left,
 .touch-right {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   pointer-events: auto;
 }
 
 .touch-btn {
-  min-width: 56px;
-  height: 56px;
-  padding: 0 16px;
+  min-width: 54px;
+  height: 54px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 2px solid var(--ink);
-  background: rgba(246, 244, 238, 0.78);
+  background: rgba(246, 244, 238, 0.82);
   color: var(--ink);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   cursor: pointer;
 }
 
@@ -277,13 +288,13 @@ body,
 }
 
 .touch-btn-primary {
-  background: rgba(17, 17, 17, 0.88);
+  background: rgba(17, 17, 17, 0.9);
   color: var(--cream);
-  min-width: 78px;
+  min-width: 74px;
 }
 
 .touch-btn-secondary {
-  background: rgba(230, 225, 215, 0.86);
+  background: rgba(230, 225, 215, 0.88);
 }
 
 /* Concept-sheet Overlay Card */
@@ -293,18 +304,18 @@ body,
   z-index: 30;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: 14px;
   background: rgba(246, 244, 238, 0.84);
   backdrop-filter: blur(6px);
   overflow-y: auto;
 }
 
 .sheet-card {
-  width: min(760px, 100%);
+  width: min(790px, 100%);
   background: var(--cream);
   border: 2px solid var(--ink);
   border-radius: 26px;
-  padding: 24px 26px;
+  padding: 22px 24px;
   box-shadow: 0 18px 42px rgba(17, 17, 17, 0.12);
 }
 
@@ -314,28 +325,28 @@ body,
   justify-content: space-between;
   gap: 16px;
   border-bottom: 1px solid var(--mist);
-  padding-bottom: 16px;
+  padding-bottom: 14px;
 }
 
 .eyebrow {
   margin: 0;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   color: var(--slate);
 }
 
 .game-title {
   margin: 4px 0 0;
-  font-size: clamp(2rem, 4.5vw, 2.8rem);
+  font-size: clamp(1.9rem, 4.2vw, 2.7rem);
   font-weight: 900;
   letter-spacing: 0.08em;
   line-height: 1;
 }
 
 .game-tagline {
-  margin: 8px 0 0;
-  font-size: 14px;
+  margin: 7px 0 0;
+  font-size: 13.5px;
   color: var(--graphite);
 }
 
@@ -346,6 +357,7 @@ body,
   padding: 8px 12px;
   border-radius: 999px;
   background: var(--mist);
+  flex-shrink: 0;
 }
 
 .state-dot {
@@ -372,8 +384,8 @@ body,
 }
 
 .resume-banner {
-  margin-top: 16px;
-  padding: 12px 16px;
+  margin-top: 14px;
+  padding: 11px 15px;
   border-radius: 16px;
   background: var(--mist);
   display: flex;
@@ -391,8 +403,119 @@ body,
   color: var(--slate);
 }
 
+/* Chapter & Coat Selector Shelf */
+.selector-shelf {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--mist);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.selector-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.selector-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--slate);
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.selector-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1.5px solid var(--taupe);
+  background: var(--cream);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.selector-pill:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--cream);
+}
+
+.selector-pill.is-selected {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+
+.selector-pill.is-completed:not(.is-selected) {
+  border-color: var(--graphite);
+}
+
+.selector-pill:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  background: var(--mist);
+  border-style: dashed;
+  color: var(--slate);
+}
+
+.pill-check {
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.pill-lock {
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+/* Bauhaus Monochrome Coat Swatches */
+.coat-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.selector-pill.is-selected .coat-swatch {
+  border-color: var(--cream);
+}
+
+.swatch-tuxedo {
+  background: linear-gradient(135deg, var(--ink) 55%, var(--cream) 55%);
+}
+
+.swatch-calico-mono {
+  background: conic-gradient(var(--ink) 0 120deg, var(--taupe) 120deg 240deg, var(--cream) 240deg 360deg);
+}
+
+.swatch-tabby {
+  background: repeating-linear-gradient(180deg, var(--graphite) 0 3px, var(--taupe) 3px 6px);
+}
+
+.swatch-van {
+  background: linear-gradient(180deg, var(--ink) 35%, var(--cream) 35%);
+}
+
 .menu-grid {
-  margin-top: 18px;
+  margin-top: 14px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
@@ -404,8 +527,8 @@ body,
   align-items: flex-start;
   justify-content: center;
   gap: 3px;
-  min-height: 54px;
-  padding: 12px 16px;
+  min-height: 52px;
+  padding: 11px 15px;
   border-radius: 16px;
   border: 2px solid var(--ink);
   font-family: inherit;
@@ -413,11 +536,16 @@ body,
   font-weight: 700;
   cursor: pointer;
   text-align: left;
-  transition: transform 110ms ease, background 140ms ease;
+  transition: transform 110ms ease, background 140ms ease, border-color 140ms ease;
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .btn small {
@@ -427,8 +555,8 @@ body,
 }
 
 .btn-sm {
-  min-height: 38px;
-  padding: 8px 14px;
+  min-height: 36px;
+  padding: 7px 13px;
   border-radius: 999px;
   font-size: 12px;
   align-items: center;
@@ -439,7 +567,7 @@ body,
   color: var(--cream);
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: var(--graphite);
 }
 
@@ -448,7 +576,7 @@ body,
   color: var(--ink);
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: var(--taupe);
 }
 
@@ -458,14 +586,14 @@ body,
   border-color: var(--taupe);
 }
 
-.btn-outline:hover {
+.btn-outline:hover:not(:disabled) {
   border-color: var(--ink);
   background: var(--mist);
 }
 
 .sub-panel {
-  margin-top: 16px;
-  padding: 16px;
+  margin-top: 14px;
+  padding: 15px;
   border-radius: 18px;
   background: var(--mist);
 }
@@ -492,6 +620,8 @@ body,
   color: var(--graphite);
   cursor: pointer;
   text-decoration: underline;
+  border-radius: 6px;
+  padding: 2px 6px;
 }
 
 .sub-grid {
@@ -506,9 +636,21 @@ body,
   padding: 12px;
 }
 
+.sub-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
 .sub-box h3 {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   font-size: 13px;
+}
+
+.sub-box-head h3 {
+  margin: 0;
 }
 
 .sub-box p {
@@ -517,15 +659,88 @@ body,
   line-height: 1.45;
 }
 
+.badge-chip {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--cream);
+  white-space: nowrap;
+}
+
+.segmented-control {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  background: var(--mist);
+}
+
+.seg-btn {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--graphite);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.seg-btn:hover {
+  color: var(--ink);
+}
+
+.seg-btn.is-selected {
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.lan-config {
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--slate);
+}
+
+.hint-note {
+  margin: 0 !important;
+  font-size: 11px !important;
+  color: var(--slate);
+}
+
+.hint-note code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--mist);
+  color: var(--ink);
+}
+
 .row-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
   align-items: center;
 }
 
 .text-input {
-  height: 38px;
+  height: 36px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1.5px solid var(--taupe);
@@ -536,24 +751,61 @@ body,
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  width: 142px;
+  width: 132px;
+}
+
+.text-input-url {
+  width: 100%;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-weight: 600;
+}
+
+.import-drawer {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.json-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--taupe);
+  background: var(--cream);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  resize: vertical;
+  user-select: text;
 }
 
 .status-note {
   margin-top: 8px !important;
+  margin-bottom: 0 !important;
   font-size: 11px !important;
   color: var(--graphite);
+  word-break: break-word;
 }
 
 .controls-strip {
-  margin-top: 16px;
-  padding-top: 12px;
+  margin-top: 14px;
+  padding-top: 11px;
   border-top: 1px solid var(--mist);
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 11px;
   color: var(--slate);
+}
+
+/* Crisp Bauhaus Monochrome Gamepad & Keyboard Focus Ring */
+.gamepad-focus {
+  outline: 2.5px solid var(--ink) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--taupe);
 }
 
 @media (max-width: 680px) {
@@ -565,6 +817,15 @@ body,
     display: none;
   }
   .sheet-card {
-    padding: 18px;
+    padding: 16px;
+  }
+  .touch-btn {
+    min-width: 48px;
+    height: 48px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  .touch-btn-primary {
+    min-width: 66px;
   }
 }

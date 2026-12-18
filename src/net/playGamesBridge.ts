@@ -195,8 +195,9 @@ export async function shareRoomInvite(roomCode: string): Promise<ShareRoomInvite
   const shareText = `MINO: Rooftop Tale Co-op odasına katıl! Oda kodu: ${cleanCode}`;
 
   const bridge = getNativeBridge();
-  if (bridge && isPlayGamesBridgeAvailable()) {
+  if (bridge) {
     try {
+      // Native Android share sheet (`shareInvite`) works even while Play Games App ID is placeholder.
       if (typeof bridge.shareInvite === "function") {
         const result = await bridge.shareInvite(cleanCode, inviteUrl);
         if (result !== false) {
@@ -208,7 +209,8 @@ export async function shareRoomInvite(roomCode: string): Promise<ShareRoomInvite
             message: `Davet paylaşıldı (${cleanCode}).`,
           };
         }
-      } else if (typeof bridge.inviteFriend === "function") {
+      }
+      if (isPlayGamesBridgeAvailable() && typeof bridge.inviteFriend === "function") {
         const invited = await bridge.inviteFriend(cleanCode);
         if (invited) {
           return {
