@@ -655,19 +655,21 @@ function handleBackOrPauseAction(): void {
 const MENU_FOCUS_SELECTOR =
   'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function getMenuFocusItems(): HTMLElement[] {
+  const scope = !onlinePanel.classList.contains("hidden") ? onlinePanel : overlayEl;
+  return Array.from(scope.querySelectorAll<HTMLElement>(MENU_FOCUS_SELECTOR)).filter(
+    (el) => !el.closest(".hidden"),
+  );
+}
+
 const menuFocus = new MenuFocusController({
-  getItems: () => {
-    const scope = !onlinePanel.classList.contains("hidden") ? onlinePanel : overlayEl;
-    return Array.from(scope.querySelectorAll<HTMLElement>(MENU_FOCUS_SELECTOR)).filter(
-      (el) => !el.closest(".hidden"),
-    );
-  },
+  getItems: () => getMenuFocusItems(),
   isActive: () => !overlayEl.classList.contains("hidden"),
   onBack: () => handleBackOrPauseAction(),
   focusClass: "gamepad-focus",
 });
 
-function pollMenuNavigationLoop(): void {
+function processMenuNavigation(): void {
   const nav = input.sampleMenuNav();
   if (!overlayEl.classList.contains("hidden")) {
     const activeEl = document.activeElement as HTMLElement | null;
@@ -702,6 +704,10 @@ function pollMenuNavigationLoop(): void {
       back: false,
     });
   }
+}
+
+function pollMenuNavigationLoop(): void {
+  processMenuNavigation();
   requestAnimationFrame(pollMenuNavigationLoop);
 }
 requestAnimationFrame(pollMenuNavigationLoop);
@@ -870,7 +876,9 @@ startLocalCoopBtn.addEventListener("click", () => {
 
 openOnlineBtn.addEventListener("click", () => {
   onlinePanel.classList.toggle("hidden");
+  menuFocus.reset();
   if (!onlinePanel.classList.contains("hidden")) {
+    openOnlineBtn.blur();
     refreshResumeUi();
     if (selectedTransportKind === "lan") {
       void refreshTauriLanIpHint();
@@ -1045,11 +1053,28 @@ window.addEventListener("mino:playgames-auth", () => {
   refreshResumeUi();
 });
 
-// Native Windows Tauri v2 F11 borderless fullscreen shortcut
+// Native Windows Tauri v2 F11 borderless fullscreen shortcut &
+// prevent double-activation between native button Enter click and MenuFocusController nav.confirm
 window.addEventListener("keydown", (ev) => {
   if (ev.code === "F11" && getTauriInvoke()) {
     ev.preventDefault();
     void invokeTauri<boolean>("toggle_fullscreen");
+    return;
+  }
+
+  if (ev.code === "Enter" && !overlayEl.classList.contains("hidden")) {
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && activeEl.tagName === "BUTTON" && overlayEl.contains(activeEl)) {
+      ev.preventDefault();
+      if (!ev.repeat) {
+        const items = getMenuFocusItems();
+        const activeIdx = items.indexOf(activeEl);
+        if (activeIdx >= 0 && menuFocus.getFocusedItem() !== activeEl) {
+          menuFocus.focusIndex(activeIdx);
+        }
+        processMenuNavigation();
+      }
+    }
   }
 });
 
