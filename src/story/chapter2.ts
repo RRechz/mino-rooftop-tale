@@ -1,13 +1,26 @@
-import type { ChapterDefinition, Collectible, Platform, WindZone } from "../engine/types";
+import type {
+  CatNpc,
+  ChapterDefinition,
+  Collectible,
+  DogNpc,
+  HumanNpc,
+  InteriorZone,
+  NpcConversation,
+  Platform,
+  SwipableObstacle,
+  WindZone,
+} from "../engine/types";
 
 /**
- * Chapter 2: "Sisli Çarşı Üstü" (Above the Misty Market)
- * Introduces market canopy awnings (bounce), headwind corridors (heavy cat >=68% resists wind),
- * and warm chimney updrafts (light cat soars), plus a hidden skylight storeroom and Sora's first gift.
+ * Chapter 2: "Sisli Çarşı Üstü — Yağmur ve Çay Ocağı"
+ * Expanded Istanbul bazaar journey featuring bouncy market awnings, a lively teahouse
+ * & tailor storeroom interior, a rainy cobblestone bazaar lane with a happy cat-lover
+ * and two patrolling street dogs (with full upper awning escape route), headwind corridor,
+ * Sora's ribbon & half-can gift, and warm chimney updrafts.
  */
 export function createChapter2(): ChapterDefinition {
   const platforms: Platform[] = [
-    // Starting market terrace
+    // Act 1: Starting market terrace
     {
       id: "ch2-r1",
       x: -120,
@@ -32,40 +45,132 @@ export function createChapter2(): ChapterDefinition {
     },
     {
       id: "ch2-b1",
-      x: 560,
-      y: 300,
-      width: 120,
+      x: 565,
+      y: 305,
+      width: 125,
       height: 16,
       kind: "bridge",
     },
-    // Mid-market roof with water tower
+    // Mid-market roof with water tower (leads directly into Teahouse interior)
     {
       id: "ch2-r2",
-      x: 635,
-      y: 365,
-      width: 320,
-      height: 485,
+      x: 640,
+      y: 375,
+      width: 340,
+      height: 475,
       kind: "roof",
       hasWaterTower: true,
       windowCols: 4,
       windowRows: 5,
     },
-    // Second canopy leading up to Checkpoint 1
+    // Interior 1 floor: Eski Çarşı Çay Ocağı (seamless entry from ch2-r2)
     {
-      id: "ch2-awn2",
-      x: 1035,
-      y: 395,
-      width: 130,
+      id: "ch2-int-fl1",
+      x: 980,
+      y: 375,
+      width: 540,
+      height: 475,
+      kind: "interior_floor",
+    },
+    // Interior 2 floor: Terzi & Kumaş Deposu (85px hop across market lane)
+    {
+      id: "ch2-int-fl2",
+      x: 1605,
+      y: 375,
+      width: 445,
+      height: 475,
+      kind: "interior_floor",
+    },
+    // Checkpoint 1 terrace outside the tailor storeroom (seamless exit)
+    {
+      id: "ch2-r3",
+      x: 2050,
+      y: 375,
+      width: 340,
+      height: 475,
+      kind: "roof",
+      hasRailing: true,
+      signText: "ÇAY",
+      windowCols: 4,
+      windowRows: 5,
+    },
+    // Act 2: Stepped descent to rainy bazaar cobblestone street (dy=90 -> dy=85)
+    {
+      id: "ch2-b-desc1",
+      x: 2435,
+      y: 465,
+      width: 120,
+      height: 16,
+      kind: "bridge",
+    },
+    // Bazaar cobblestone lane (y=550) with happy cat-lover + 2 street dogs
+    {
+      id: "ch2-st1",
+      x: 2545,
+      y: 550,
+      width: 1380,
+      height: 300,
+      kind: "street",
+    },
+    // Optional upper awning & catwalk escape route ABOVE both street dogs (y=415..470)
+    {
+      id: "ch2-awn-st1",
+      x: 2820,
+      y: 470,
+      width: 120,
       height: 22,
       kind: "awning",
       bounceFactor: 1.05,
     },
-    // Checkpoint 1: Abandoned kibble vending terrace right before headwind corridor
     {
-      id: "ch2-r3",
-      x: 1245,
+      id: "ch2-b-st1",
+      x: 2995,
+      y: 420,
+      width: 245,
+      height: 18,
+      kind: "bridge",
+    },
+    {
+      id: "ch2-awn-st2",
+      x: 3310,
+      y: 455,
+      width: 120,
+      height: 22,
+      kind: "awning",
+      bounceFactor: 1.05,
+    },
+    {
+      id: "ch2-b-st2",
+      x: 3485,
+      y: 415,
+      width: 255,
+      height: 18,
+      kind: "bridge",
+    },
+    // Easy stepped climb back onto rooftops (550 -> 465 -> 405 awning -> 350 roof)
+    {
+      id: "ch2-b-climb1",
+      x: 3810,
+      y: 465,
+      width: 120,
+      height: 16,
+      kind: "bridge",
+    },
+    {
+      id: "ch2-awn2",
+      x: 3960,
+      y: 405,
+      width: 120,
+      height: 22,
+      kind: "awning",
+      bounceFactor: 1.05,
+    },
+    // Act 3: Checkpoint 2 — Abandoned kibble vending terrace before headwind corridor
+    {
+      id: "ch2-r5",
+      x: 4110,
       y: 350,
-      width: 400,
+      width: 410,
       height: 500,
       kind: "roof",
       hasRailing: true,
@@ -73,12 +178,12 @@ export function createChapter2(): ChapterDefinition {
       windowCols: 5,
       windowRows: 5,
     },
-    // Headwind market corridor deck (heavy cat strides through effortlessly)
+    // Headwind market corridor deck (heavy cat >=68% strides right through!)
     {
       id: "ch2-r4",
-      x: 1720,
+      x: 4595,
       y: 355,
-      width: 470,
+      width: 485,
       height: 495,
       kind: "roof",
       windowCols: 6,
@@ -86,10 +191,10 @@ export function createChapter2(): ChapterDefinition {
     },
     // Sheltered alley roof leading into fragile market skylight
     {
-      id: "ch2-r5",
-      x: 2275,
+      id: "ch2-r7a",
+      x: 5165,
       y: 375,
-      width: 170,
+      width: 165,
       height: 475,
       kind: "roof",
       windowCols: 2,
@@ -97,7 +202,7 @@ export function createChapter2(): ChapterDefinition {
     },
     {
       id: "ch2-frag1",
-      x: 2445,
+      x: 5330,
       y: 375,
       width: 165,
       height: 22,
@@ -105,8 +210,8 @@ export function createChapter2(): ChapterDefinition {
     },
     // Hidden lower market storeroom beneath skylight (zero-softlock bridge + awning exit)
     {
-      id: "ch2-r5-secret",
-      x: 2430,
+      id: "ch2-r7-secret",
+      x: 5315,
       y: 495,
       width: 275,
       height: 355,
@@ -116,7 +221,7 @@ export function createChapter2(): ChapterDefinition {
     },
     {
       id: "ch2-b-escape",
-      x: 2560,
+      x: 5445,
       y: 455,
       width: 65,
       height: 14,
@@ -124,19 +229,19 @@ export function createChapter2(): ChapterDefinition {
     },
     {
       id: "ch2-awn-escape",
-      x: 2628,
+      x: 5513,
       y: 425,
       width: 78,
       height: 20,
       kind: "awning",
       bounceFactor: 1.18,
     },
-    // Checkpoint 2: Market lantern roof where Sora leaves half a can
+    // Checkpoint 3: Market lantern roof where Sora leaves half a can & ribbon
     {
       id: "ch2-r6",
-      x: 2710,
+      x: 5595,
       y: 375,
-      width: 390,
+      width: 450,
       height: 475,
       kind: "roof",
       hasRailing: true,
@@ -144,10 +249,10 @@ export function createChapter2(): ChapterDefinition {
       windowCols: 5,
       windowRows: 5,
     },
-    // Safety / boost awning at the base of the warm steam-vent updraft
+    // Act 4: Safety / boost awning at the base of the warm steam-vent updraft
     {
       id: "ch2-awn3",
-      x: 3180,
+      x: 6125,
       y: 435,
       width: 135,
       height: 22,
@@ -157,9 +262,9 @@ export function createChapter2(): ChapterDefinition {
     // High market overpass reached via updraft (light cat) or slam super-bounce
     {
       id: "ch2-r7",
-      x: 3390,
+      x: 6340,
       y: 265,
-      width: 310,
+      width: 320,
       height: 585,
       kind: "roof",
       signText: "CH02",
@@ -169,7 +274,7 @@ export function createChapter2(): ChapterDefinition {
     // Final breezy awning glide toward the warm window
     {
       id: "ch2-awn4",
-      x: 3785,
+      x: 6740,
       y: 365,
       width: 135,
       height: 22,
@@ -178,7 +283,7 @@ export function createChapter2(): ChapterDefinition {
     },
     {
       id: "ch2-b2",
-      x: 3965,
+      x: 6915,
       y: 315,
       width: 105,
       height: 18,
@@ -187,9 +292,9 @@ export function createChapter2(): ChapterDefinition {
     // Chapter 2 Goal Roof
     {
       id: "ch2-r8-goal",
-      x: 4135,
+      x: 7085,
       y: 310,
-      width: 420,
+      width: 430,
       height: 540,
       kind: "roof",
       hasRailing: true,
@@ -202,9 +307,9 @@ export function createChapter2(): ChapterDefinition {
     // Strong market alley headwind — eating cans (>=68%) lets Mino push steadily through!
     {
       id: "ch2-wind-head1",
-      x: 1690,
+      x: 4565,
       y: 170,
-      width: 520,
+      width: 535,
       height: 230,
       forceX: -590,
       forceY: 0,
@@ -212,9 +317,9 @@ export function createChapter2(): ChapterDefinition {
     // Warm chimney steam updraft — light Mino soars effortlessly to the upper market overpass
     {
       id: "ch2-wind-up1",
-      x: 3125,
+      x: 6070,
       y: 165,
-      width: 260,
+      width: 265,
       height: 305,
       forceX: 55,
       forceY: -2950,
@@ -222,7 +327,7 @@ export function createChapter2(): ChapterDefinition {
     // High-rooftop crosswind gust before final awnings
     {
       id: "ch2-wind-head2",
-      x: 3715,
+      x: 6670,
       y: 150,
       width: 325,
       height: 250,
@@ -231,88 +336,410 @@ export function createChapter2(): ChapterDefinition {
     },
   ];
 
+  const interiors: InteriorZone[] = [
+    {
+      id: "ch2-int-teahouse",
+      x: 980,
+      y: 195,
+      width: 540,
+      height: 180,
+      theme: "teahouse",
+      label: "Eski Çarşı Çay Ocağı",
+      hasLamp: true,
+      hasWindow: true,
+    },
+    {
+      id: "ch2-int-workshop",
+      x: 1605,
+      y: 200,
+      width: 445,
+      height: 175,
+      theme: "workshop",
+      label: "Terzi & Kumaş Deposu",
+      hasLamp: true,
+      hasBookshelf: true,
+    },
+  ];
+
+  const obstacles: SwipableObstacle[] = [
+    {
+      id: "ch2-obs-crate1",
+      x: 1385,
+      y: 327,
+      width: 46,
+      height: 48,
+      kind: "crate",
+      hp: 3,
+      maxHp: 3,
+      blocksPassage: true,
+      dropKibble: true,
+    },
+    {
+      id: "ch2-obs-box1",
+      x: 1935,
+      y: 331,
+      width: 44,
+      height: 44,
+      kind: "box",
+      hp: 2,
+      maxHp: 2,
+      blocksPassage: true,
+      dropKibble: true,
+    },
+    {
+      id: "ch2-obs-trash1",
+      x: 3340,
+      y: 504,
+      width: 42,
+      height: 46,
+      kind: "trashbin",
+      hp: 2,
+      maxHp: 2,
+      blocksPassage: false,
+      dropKibble: true,
+    },
+    {
+      id: "ch2-obs-grate1",
+      x: 6545,
+      y: 217,
+      width: 38,
+      height: 48,
+      kind: "grate",
+      hp: 3,
+      maxHp: 3,
+      blocksPassage: true,
+      dropKibble: false,
+    },
+  ];
+
+  const humans: HumanNpc[] = [
+    {
+      id: "ch2-h-riza",
+      name: "Rıza Usta",
+      x: 810,
+      y: 375,
+      homeX: 810,
+      patrolMinX: 700,
+      patrolMaxX: 920,
+      facing: -1,
+      mood: "angry",
+      state: "steaming",
+    },
+    {
+      id: "ch2-h-cemal",
+      name: "Cemal Amca",
+      x: 1120,
+      y: 375,
+      homeX: 1120,
+      patrolMinX: 1095,
+      patrolMaxX: 1150,
+      facing: 1,
+      mood: "chatting",
+      state: "chatting",
+      seated: true,
+    },
+    {
+      id: "ch2-h-nihat",
+      name: "Nihat",
+      x: 1205,
+      y: 375,
+      homeX: 1205,
+      patrolMinX: 1175,
+      patrolMaxX: 1235,
+      facing: -1,
+      mood: "chatting",
+      state: "chatting",
+      seated: true,
+    },
+    {
+      id: "ch2-h-leyla",
+      name: "Terzi Leyla",
+      x: 1755,
+      y: 375,
+      homeX: 1755,
+      patrolMinX: 1660,
+      patrolMaxX: 1870,
+      facing: -1,
+      mood: "curious",
+      state: "idle",
+    },
+    {
+      id: "ch2-h-murat",
+      name: "Murat",
+      x: 2290,
+      y: 375,
+      homeX: 2290,
+      patrolMinX: 2215,
+      patrolMaxX: 2350,
+      facing: 1,
+      mood: "sad",
+      state: "smoking",
+    },
+    {
+      id: "ch2-h-sevgi",
+      name: "Sevgi",
+      x: 2740,
+      y: 550,
+      homeX: 2740,
+      patrolMinX: 2595,
+      patrolMaxX: 2940,
+      facing: -1,
+      mood: "happy",
+      state: "idle",
+    },
+    {
+      id: "ch2-h-orhan",
+      name: "Orhan",
+      x: 5835,
+      y: 375,
+      homeX: 5835,
+      patrolMinX: 5805,
+      patrolMaxX: 5865,
+      facing: 1,
+      mood: "chatting",
+      state: "chatting",
+    },
+    {
+      id: "ch2-h-filiz",
+      name: "Filiz",
+      x: 5915,
+      y: 375,
+      homeX: 5915,
+      patrolMinX: 5885,
+      patrolMaxX: 5945,
+      facing: -1,
+      mood: "chatting",
+      state: "chatting",
+    },
+  ];
+
+  const conversations: NpcConversation[] = [
+    {
+      id: "ch2-conv-teahouse",
+      triggerX: 1162,
+      triggerY: 375,
+      radius: 200,
+      lines: [
+        {
+          speakerName: "Cemal Amca",
+          speakerId: "ch2-h-cemal",
+          text: "Yağmur yağıyor, semaver sönmesin yeter... Bu Boğaz sisi hiç normal değil evlat.",
+          durationSec: 4.0,
+        },
+        {
+          speakerName: "Nihat",
+          speakerId: "ch2-h-nihat",
+          text: "Vapur seferleri bile durmuş abi. Martılar bile Çarşı'nın saçaklarına sığındı.",
+          durationSec: 4.0,
+        },
+        {
+          speakerName: "Cemal Amca",
+          speakerId: "ch2-h-cemal",
+          text: "Dün gece iki kedi gördüm; biri boynunda eski fener kurdelesi taşıyordu.",
+          durationSec: 4.2,
+        },
+        {
+          speakerName: "Nihat",
+          speakerId: "ch2-h-nihat",
+          text: "Boş ver söylentiyi, taze çaydan birer ince belli daha alalım da ısınalım.",
+          durationSec: 3.8,
+        },
+      ],
+    },
+    {
+      id: "ch2-conv-sora-ribbon",
+      triggerX: 5875,
+      triggerY: 375,
+      radius: 195,
+      lines: [
+        {
+          speakerName: "Filiz",
+          speakerId: "ch2-h-filiz",
+          text: "Bak Orhan, fener direğine eski bir kumaş kurdele bağlanmış!",
+          durationSec: 3.8,
+        },
+        {
+          speakerName: "Orhan",
+          speakerId: "ch2-h-orhan",
+          text: "O kurdele Fenerci Usta'nın atölyesinden! Yukarıdaki Cam Sera Kulesi'ne gidiyorlar.",
+          durationSec: 4.3,
+        },
+        {
+          speakerName: "Filiz",
+          speakerId: "ch2-h-filiz",
+          text: "Sora denen tekir buraya yarım konserve bile bırakmış, arkadaşını bekliyor belli.",
+          durationSec: 4.1,
+        },
+        {
+          speakerName: "Orhan",
+          speakerId: "ch2-h-orhan",
+          text: "Şu yağmurda birbirini kollayan sokak kedileri... İnsanlardan vefalı vallahi.",
+          durationSec: 4.0,
+        },
+      ],
+    },
+  ];
+
+  const catNpcs: CatNpc[] = [
+    {
+      id: "ch2-cat-zeytin",
+      name: "Zeytin",
+      coatStyle: "tuxedo",
+      x: 215,
+      y: 420,
+      facing: -1,
+      resting: true,
+    },
+    {
+      id: "ch2-cat-badem",
+      name: "Badem",
+      coatStyle: "calico-mono",
+      x: 1845,
+      y: 375,
+      facing: -1,
+      resting: true,
+    },
+    {
+      id: "ch2-cat-lokum",
+      name: "Lokum",
+      coatStyle: "van",
+      x: 5995,
+      y: 375,
+      facing: -1,
+      resting: false,
+    },
+  ];
+
+  const dogs: DogNpc[] = [
+    {
+      id: "ch2-dog-pasa",
+      name: "Paşa",
+      x: 3120,
+      y: 550,
+      homeX: 3120,
+      patrolMinX: 2940,
+      patrolMaxX: 3310,
+      vx: 0,
+      facing: -1,
+      state: "patrol",
+    },
+    {
+      id: "ch2-dog-comar",
+      name: "Çomar",
+      x: 3580,
+      y: 550,
+      homeX: 3580,
+      patrolMinX: 3390,
+      patrolMaxX: 3780,
+      vx: 0,
+      facing: -1,
+      state: "patrol",
+    },
+  ];
+
   const collectibles: Collectible[] = [
     // Intro treats & high awning reward
     { id: "ch2-k1", x: 245, y: 375, kind: "kibble", collected: false, bobOffset: 0.2 },
     { id: "ch2-k2", x: 488, y: 350, kind: "kibble", collected: false, bobOffset: 0.8 },
-    { id: "ch2-k3", x: 600, y: 258, kind: "kibble", collected: false, bobOffset: 1.4 },
-    { id: "ch2-k4", x: 648, y: 258, kind: "kibble", collected: false, bobOffset: 1.9 },
-    { id: "ch2-k5", x: 785, y: 322, kind: "kibble", collected: false, bobOffset: 2.3 },
-    { id: "ch2-k6", x: 1100, y: 318, kind: "kibble", collected: false, bobOffset: 2.7 },
+    { id: "ch2-k3", x: 605, y: 262, kind: "kibble", collected: false, bobOffset: 1.4 },
+    { id: "ch2-k4", x: 652, y: 262, kind: "kibble", collected: false, bobOffset: 1.9 },
+    // Teahouse & tailor storeroom treats
+    { id: "ch2-k5", x: 1055, y: 332, kind: "kibble", collected: false, bobOffset: 2.3 },
+    { id: "ch2-k6", x: 1560, y: 318, kind: "kibble", collected: false, bobOffset: 2.7 },
+    { id: "ch2-k7", x: 1890, y: 332, kind: "kibble", collected: false, bobOffset: 0.5 },
+    // Bazaar street & upper awning escape rewards
+    { id: "ch2-k8", x: 2880, y: 405, kind: "kibble", collected: false, bobOffset: 1.1 },
+    { id: "ch2-k9", x: 3115, y: 378, kind: "kibble", collected: false, bobOffset: 1.7 },
+    { id: "ch2-k10", x: 3610, y: 372, kind: "kibble", collected: false, bobOffset: 2.2 },
+    { id: "ch2-k11", x: 3250, y: 512, kind: "kibble", collected: false, bobOffset: 2.8 },
     // Vending terrace feast right before headwind corridor (guarantees >=68% heavy)
-    { id: "ch2-can1", x: 1470, y: 323, kind: "can", collected: false, bobOffset: 0.4 },
-    { id: "ch2-can2", x: 1540, y: 323, kind: "can", collected: false, bobOffset: 1.1 },
-    { id: "ch2-k7", x: 1595, y: 315, kind: "kibble", collected: false, bobOffset: 1.6 },
-    { id: "ch2-k8", x: 1630, y: 315, kind: "kibble", collected: false, bobOffset: 2.1 },
+    { id: "ch2-can1", x: 4330, y: 323, kind: "can", collected: false, bobOffset: 0.4 },
+    { id: "ch2-can2", x: 4405, y: 323, kind: "can", collected: false, bobOffset: 1.1 },
+    { id: "ch2-k12", x: 4460, y: 315, kind: "kibble", collected: false, bobOffset: 1.6 },
+    { id: "ch2-k13", x: 4495, y: 315, kind: "kibble", collected: false, bobOffset: 2.1 },
     // Extra can at wind corridor entrance + mid-corridor treats
-    { id: "ch2-can3", x: 1795, y: 328, kind: "can", collected: false, bobOffset: 0.6 },
-    { id: "ch2-k9", x: 1965, y: 315, kind: "kibble", collected: false, bobOffset: 1.3 },
-    { id: "ch2-k10", x: 2075, y: 315, kind: "kibble", collected: false, bobOffset: 2.0 },
+    { id: "ch2-can3", x: 4675, y: 328, kind: "can", collected: false, bobOffset: 0.6 },
+    { id: "ch2-k14", x: 4845, y: 315, kind: "kibble", collected: false, bobOffset: 1.3 },
+    { id: "ch2-k15", x: 4955, y: 315, kind: "kibble", collected: false, bobOffset: 2.0 },
     // Secret market storeroom stash under ch2-frag1
-    { id: "ch2-k-s1", x: 2475, y: 468, kind: "kibble", collected: false, bobOffset: 0.5 },
-    { id: "ch2-can-secret", x: 2520, y: 466, kind: "can", collected: false, bobOffset: 1.2 },
-    { id: "ch2-k-s2", x: 2562, y: 468, kind: "kibble", collected: false, bobOffset: 1.8 },
-    // Sora's half-can trust gift on Checkpoint 2 roof
-    { id: "ch2-can-sora", x: 2985, y: 348, kind: "can", collected: false, bobOffset: 0.9 },
+    { id: "ch2-k-s1", x: 5360, y: 468, kind: "kibble", collected: false, bobOffset: 0.5 },
+    { id: "ch2-can-secret", x: 5405, y: 466, kind: "can", collected: false, bobOffset: 1.2 },
+    { id: "ch2-k-s2", x: 5448, y: 468, kind: "kibble", collected: false, bobOffset: 1.8 },
+    // Sora's half-can trust gift on Checkpoint 3 roof
+    { id: "ch2-can-sora", x: 5755, y: 348, kind: "can", collected: false, bobOffset: 0.9 },
     // Updraft column trail guiding upward flight
-    { id: "ch2-k11", x: 3240, y: 345, kind: "kibble", collected: false, bobOffset: 0.3 },
-    { id: "ch2-k12", x: 3255, y: 275, kind: "kibble", collected: false, bobOffset: 1.0 },
-    { id: "ch2-k13", x: 3325, y: 225, kind: "kibble", collected: false, bobOffset: 1.7 },
+    { id: "ch2-k16", x: 6185, y: 345, kind: "kibble", collected: false, bobOffset: 0.3 },
+    { id: "ch2-k17", x: 6200, y: 275, kind: "kibble", collected: false, bobOffset: 1.0 },
+    { id: "ch2-k18", x: 6270, y: 225, kind: "kibble", collected: false, bobOffset: 1.7 },
     // Final sprint treats
-    { id: "ch2-k14", x: 3560, y: 222, kind: "kibble", collected: false, bobOffset: 2.4 },
-    { id: "ch2-k15", x: 3855, y: 290, kind: "kibble", collected: false, bobOffset: 2.9 },
-    { id: "ch2-k16", x: 4018, y: 272, kind: "kibble", collected: false, bobOffset: 3.3 },
+    { id: "ch2-k19", x: 6465, y: 222, kind: "kibble", collected: false, bobOffset: 2.4 },
+    { id: "ch2-k20", x: 6810, y: 290, kind: "kibble", collected: false, bobOffset: 2.9 },
+    { id: "ch2-k21", x: 6968, y: 272, kind: "kibble", collected: false, bobOffset: 3.3 },
   ];
 
   return {
     id: "ch2-rain-market",
     index: 2,
     code: "BÖLÜM 02 · SİSLİ ÇARŞI ÜSTÜ",
-    title: "Sisli Çarşı Üstü",
+    title: "Sisli Çarşı Üstü — Yağmur ve Çay Ocağı",
     subtitle: "Rüzgâra dayanmak için ağırlaş, yükselmek için hafif kal.",
     spawnX: 40,
     spawnY: 420,
-    goalX: 4375,
+    goalX: 7325,
     goalY: 310,
     platforms,
     windZones,
     collectibles,
+    interiors,
+    obstacles,
+    humans,
+    conversations,
+    catNpcs,
+    dogs,
     checkpoints: [
-      { id: "ch2-cp-1", x: 1320, y: 350, activated: false, label: "Eski Otomat Terası" },
-      { id: "ch2-cp-2", x: 2790, y: 375, activated: false, label: "Çarşı Feneri" },
+      { id: "ch2-cp-1", x: 2135, y: 375, activated: false, label: "Çay Ocağı Terası" },
+      { id: "ch2-cp-2", x: 4190, y: 350, activated: false, label: "Eski Otomat Terası" },
+      { id: "ch2-cp-3", x: 5675, y: 375, activated: false, label: "Çarşı Feneri" },
     ],
     storyBeats: [
       {
         id: "ch2-beat-1",
         triggerX: 60,
-        text: "Sisli çarşının üstü sessiz — eski tenteler hâlâ zıplayacak kadar gergin.",
+        text: "Sisli çarşının üstü yağmurla ıslanmış — eski tenteler hâlâ zıplayacak kadar gergin.",
         durationSec: 4.8,
         triggered: false,
       },
       {
         id: "ch2-beat-2",
-        triggerX: 1290,
+        triggerX: 1010,
+        text: "Eski çay ocağının dumanı tütüyor; içerideki esnaf sis ve kayıp fener üzerine fısıldaşıyor.",
+        durationSec: 5.0,
+        triggered: false,
+      },
+      {
+        id: "ch2-beat-3",
+        triggerX: 2560,
+        text: "Çarşı sokağı hareketli! Kedi sever teyzeden ve iki köpekten üstteki tentelerle sıyrılabilirsin.",
+        durationSec: 5.2,
+        triggered: false,
+      },
+      {
+        id: "ch2-beat-4",
+        triggerX: 4150,
         text: "İleride sert bir rüzgâr koridoru uğulduyor. Ağırlaşırsan (%68+) rüzgâr seni savuramaz.",
         durationSec: 5.2,
         triggered: false,
       },
       {
-        id: "ch2-beat-3",
-        triggerX: 2285,
-        text: "Ağır adımlar fırtınayı yardı — ilerideki çatlak camın altında unutulmuş bir çarşı kileri var.",
-        durationSec: 5.0,
-        triggered: false,
-      },
-      {
-        id: "ch2-beat-4",
-        triggerX: 2770,
-        text: "Sokak kedisi Sora buraya yarım bir konserve bırakmış... Artık bu çatılarda yalnız değilsin.",
+        id: "ch2-beat-5",
+        triggerX: 5640,
+        text: "Sokak kedisi Sora buraya yarım konserve ve bir kurdele bırakmış... Artık yalnız değilsin.",
         durationSec: 5.2,
         triggered: false,
       },
       {
-        id: "ch2-beat-5",
-        triggerX: 3105,
+        id: "ch2-beat-6",
+        triggerX: 6065,
         text: "Sıcak baca buharı göğe yükseliyor. Enerji yakıp hafiflersen rüzgâr seni yukarı taşır.",
         durationSec: 5.0,
         triggered: false,

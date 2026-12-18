@@ -38,6 +38,54 @@ function findSupportingRoof(platforms: Platform[], x: number, y: number): Platfo
   );
 }
 
+function findSupportingSurface(platforms: Platform[], x: number, y: number): Platform | undefined {
+  return platforms.find(
+    (p) =>
+      (p.kind === "roof" || p.kind === "street" || p.kind === "interior_floor") &&
+      x >= p.x + 8 &&
+      x <= p.x + p.width - 8 &&
+      Math.abs(p.y - y) <= 2,
+  );
+}
+
+function canTransitionBetween(a: Platform, b: Platform, chapter: ChapterDefinition): boolean {
+  const horizGap = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const upwardStep = a.y - b.y; // > 0 means climbing up
+
+  // Standard light cat jump (strict design rules: gap <= 185, upward step <= 100)
+  if (horizGap <= 185 && upwardStep <= 100) {
+    return true;
+  }
+
+  // Awning bounce gives tall vertical & wide horizontal launch
+  if (a.kind === "awning" && horizGap <= 210 && upwardStep <= 220) {
+    return true;
+  }
+
+  // Counterweight lift travel (paired lift B rises by loweredY - restY when lift A is weighted)
+  if (a.kind === "lift" && a.liftConfig) {
+    const travel = a.liftConfig.loweredY - a.liftConfig.restY;
+    // Lift A lowers or Lift B rises up to restY - travel
+    const bestTopY = Math.min(a.y, a.liftConfig.restY - travel);
+    const liftUpward = bestTopY - b.y;
+    if (horizGap <= 185 && liftUpward <= 105) {
+      return true;
+    }
+  }
+
+  // Warm steam / storm updraft wind zones lift light Mino upward across the gorge
+  const updrafts = (chapter.windZones ?? []).filter((z) => z.forceY < -2000);
+  for (const u of updrafts) {
+    const nearA = a.x + a.width >= u.x - 100 && a.x <= u.x + u.width + 100;
+    const nearB = b.x + b.width >= u.x - 120 && b.x <= u.x + u.width + 120;
+    if (nearA && nearB && b.y >= u.y - 40 && horizGap <= 290) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 describe("story arc registry and chapter progression", () => {
   it("marks all 5 chapters playable in STORY_ARC and matches ALL_CHAPTER_IDS order", () => {
     expect(STORY_ARC).toHaveLength(5);
@@ -86,10 +134,10 @@ describe("story arc registry and chapter progression", () => {
   });
 });
 
-describe("structural integrity across all 5 handcrafted chapters", () => {
+describe("structural integrity and living-world richness across all 5 handcrafted chapters", () => {
   const chapters: ChapterDefinition[] = ALL_CHAPTER_IDS.map((id) => getChapterById(id));
 
-  it.each(chapters)("$id has unique IDs, valid checkpoints, story beats, spawns, goals, and lifts", (chapter) => {
+  it.each(chapters)("$id has unique IDs, expanded length, checkpoints, interiors, streets, living NPCs, and valid geometry", (chapter) => {
     // Unique IDs across all entity collections
     const assertUnique = (ids: string[], label: string) => {
       expect(new Set(ids).size, `${chapter.id} duplicate ${label} ID`).toBe(ids.length);
@@ -99,9 +147,16 @@ describe("structural integrity across all 5 handcrafted chapters", () => {
     assertUnique(chapter.checkpoints.map((cp) => cp.id), "checkpoint");
     assertUnique(chapter.storyBeats.map((b) => b.id), "storyBeat");
     assertUnique((chapter.windZones ?? []).map((w) => w.id), "windZone");
+    assertUnique((chapter.interiors ?? []).map((z) => z.id), "interior");
+    assertUnique((chapter.obstacles ?? []).map((o) => o.id), "obstacle");
+    assertUnique((chapter.humans ?? []).map((h) => h.id), "human");
+    assertUnique((chapter.conversations ?? []).map((c) => c.id), "conversation");
+    assertUnique((chapter.catNpcs ?? []).map((c) => c.id), "catNpc");
+    assertUnique((chapter.dogs ?? []).map((d) => d.id), "dog");
 
-    // Checkpoints: at least 2, ordered left-to-right, resting on solid roofs with co-op respawn margin
-    expect(chapter.checkpoints.length).toBeGreaterThanOrEqual(2);
+    // Expanded atmospheric journey length & checkpoints
+    expect(chapter.goalX).toBeGreaterThanOrEqual(6000);
+    expect(chapter.checkpoints.length).toBeGreaterThanOrEqual(3);
     for (let i = 0; i < chapter.checkpoints.length; i++) {
       const cp = chapter.checkpoints[i];
       const roof = findSupportingRoof(chapter.platforms, cp.x, cp.y);
@@ -132,7 +187,129 @@ describe("structural integrity across all 5 handcrafted chapters", () => {
     expect(findSupportingRoof(chapter.platforms, chapter.spawnX, chapter.spawnY)).toBeDefined();
     expect(findSupportingRoof(chapter.platforms, chapter.spawnX - 52, chapter.spawnY)).toBeDefined();
     expect(findSupportingRoof(chapter.platforms, chapter.goalX, chapter.goalY)).toBeDefined();
-    expect(chapter.goalX).toBeGreaterThan(chapter.spawnX + 3000);
+
+    // Multi-layered environment requirements: roofs, streets, and interior floors
+    const streets = chapter.platforms.filter((p) => p.kind === "street");
+    const interiorFloors = chapter.platforms.filter((p) => p.kind === "interior_floor");
+    expect(streets.length).toBeGreaterThanOrEqual(1);
+    expect(interiorFloors.length).toBeGreaterThanOrEqual(1);
+    for (const st of streets) {
+      expect(st.y).toBeGreaterThanOrEqual(540);
+      expect(st.y).toBeLessThanOrEqual(570);
+    }
+
+    // Living-world minimum richness requirements
+    const interiors = chapter.interiors ?? [];
+    const humans = chapter.humans ?? [];
+    const conversations = chapter.conversations ?? [];
+    const dogs = chapter.dogs ?? [];
+    const obstacles = chapter.obstacles ?? [];
+    const catNpcs = chapter.catNpcs ?? [];
+
+    expect(interiors.length).toBeGreaterThanOrEqual(1);
+    expect(humans.length).toBeGreaterThanOrEqual(4);
+    expect(conversations.length).toBeGreaterThanOrEqual(2);
+    expect(dogs.length).toBeGreaterThanOrEqual(1);
+    expect(obstacles.length).toBeGreaterThanOrEqual(2);
+    expect(catNpcs.length).toBeGreaterThanOrEqual(2);
+
+    // Every chapter covers the full emotional palette of living Istanbul locals
+    const moods = new Set(humans.map((h) => h.mood));
+    expect(moods.has("angry")).toBe(true);
+    expect(moods.has("sad")).toBe(true);
+    expect(moods.has("happy")).toBe(true);
+    expect(moods.has("curious")).toBe(true);
+    expect(moods.has("chatting")).toBe(true);
+
+    // Every InteriorZone aligns cleanly with an interior_floor platform
+    for (const zone of interiors) {
+      const floorY = zone.y + zone.height;
+      const matchingFloor = interiorFloors.find(
+        (fl) =>
+          Math.abs(fl.y - floorY) <= 2 &&
+          zone.x >= fl.x - 2 &&
+          zone.x + zone.width <= fl.x + fl.width + 2,
+      );
+      expect(
+        matchingFloor,
+        `${chapter.id} interior ${zone.id} must align with an interior_floor platform`,
+      ).toBeDefined();
+    }
+
+    // Every human stands on a solid surface with patrol bounds staying on that surface
+    const humanIds = new Set(humans.map((h) => h.id));
+    for (const h of humans) {
+      const surface = findSupportingSurface(chapter.platforms, h.x, h.y);
+      expect(surface, `${chapter.id} human ${h.id} must stand on a solid surface`).toBeDefined();
+      if (h.patrolMinX !== undefined) {
+        expect(h.patrolMinX).toBeGreaterThanOrEqual(surface!.x + 12);
+      }
+      if (h.patrolMaxX !== undefined) {
+        expect(h.patrolMaxX).toBeLessThanOrEqual(surface!.x + surface!.width - 12);
+      }
+    }
+
+    // Every conversation has >= 3 lines, valid timing, and valid speakerIds
+    for (const conv of conversations) {
+      expect(conv.lines.length).toBeGreaterThanOrEqual(3);
+      expect(conv.radius).toBeGreaterThanOrEqual(140);
+      for (const line of conv.lines) {
+        expect(line.text.trim().length).toBeGreaterThan(10);
+        expect(line.durationSec).toBeGreaterThanOrEqual(3.5);
+        expect(line.durationSec).toBeLessThanOrEqual(5.0);
+        if (line.speakerId) {
+          expect(
+            humanIds.has(line.speakerId),
+            `${chapter.id} conversation ${conv.id} speakerId ${line.speakerId} not found`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    // Every neighborhood cat rests on a solid platform
+    for (const cat of catNpcs) {
+      expect(
+        findSupportingSurface(chapter.platforms, cat.x, cat.y),
+        `${chapter.id} catNpc ${cat.id} must rest on a solid surface`,
+      ).toBeDefined();
+    }
+
+    // Every paw-swipeable obstacle sits cleanly on a solid surface with fair HP <= 3
+    for (const obs of obstacles) {
+      expect(obs.hp).toBeGreaterThanOrEqual(1);
+      expect(obs.hp).toBeLessThanOrEqual(3);
+      expect(obs.maxHp).toBe(obs.hp);
+      const bottomY = obs.y + obs.height;
+      const surface = findSupportingSurface(chapter.platforms, obs.x + obs.width * 0.5, bottomY);
+      expect(
+        surface,
+        `${chapter.id} obstacle ${obs.id} must rest cleanly on a solid surface`,
+      ).toBeDefined();
+    }
+
+    // Every street dog patrols safely within a street platform AND has an upper rooftop/awning escape path above!
+    for (const dog of dogs) {
+      const street = streets.find(
+        (s) =>
+          Math.abs(s.y - dog.y) <= 2 &&
+          dog.x >= s.x + 20 &&
+          dog.x <= s.x + s.width - 20,
+      );
+      expect(street, `${chapter.id} dog ${dog.id} must patrol on a street platform`).toBeDefined();
+      expect(dog.patrolMinX).toBeGreaterThanOrEqual(street!.x + 80);
+      expect(dog.patrolMaxX).toBeLessThanOrEqual(street!.x + street!.width - 80);
+
+      const upperEscape = chapter.platforms.find(
+        (p) =>
+          p.y <= dog.y - 75 &&
+          p.x + p.width >= dog.patrolMinX - 80 &&
+          p.x <= dog.patrolMaxX + 80,
+      );
+      expect(
+        upperEscape,
+        `${chapter.id} dog ${dog.id} must have an optional rooftop/awning escape route above`,
+      ).toBeDefined();
+    }
 
     // Every platform stays comfortably inside vertical camera framing and above fallResetY
     const byId = new Map(chapter.platforms.map((p) => [p.id, p]));
@@ -154,6 +331,73 @@ describe("structural integrity across all 5 handcrafted chapters", () => {
           expect(target!.kind).toBe("lift");
         }
       }
+    }
+
+    // Solid floor platforms (roof / interior_floor / street) at the same Y must not overlap horizontally
+    const solidSurfaces = chapter.platforms.filter(
+      (p) => p.kind === "roof" || p.kind === "interior_floor" || p.kind === "street",
+    );
+    for (let i = 0; i < solidSurfaces.length; i++) {
+      for (let j = i + 1; j < solidSurfaces.length; j++) {
+        const a = solidSurfaces[i];
+        const b = solidSurfaces[j];
+        if (Math.abs(a.y - b.y) <= 10) {
+          const overlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          expect(
+            overlap,
+            `${chapter.id} solid surfaces ${a.id} and ${b.id} overlap by ${overlap}px`,
+          ).toBeLessThanOrEqual(0);
+        }
+      }
+    }
+
+    // End-to-end graph reachability from Spawn roof to Goal roof (respecting jump/awning/lift/updraft rules)
+    const startPlatform = findSupportingRoof(chapter.platforms, chapter.spawnX, chapter.spawnY)!;
+    const goalPlatform = findSupportingRoof(chapter.platforms, chapter.goalX, chapter.goalY)!;
+    const visited = new Set<string>([startPlatform.id]);
+    const queue: Platform[] = [startPlatform];
+
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur.id === goalPlatform.id) break;
+      for (const next of chapter.platforms) {
+        if (visited.has(next.id)) continue;
+        if (canTransitionBetween(cur, next, chapter)) {
+          visited.add(next.id);
+          queue.push(next);
+        }
+      }
+    }
+
+    expect(
+      visited.has(goalPlatform.id),
+      `${chapter.id} goal platform ${goalPlatform.id} must be reachable from spawn ${startPlatform.id}`,
+    ).toBe(true);
+
+    // Zero-softlock guarantee: every street & interior_floor is reachable from spawn AND can climb back up to reach goal
+    for (const keyPlatform of [...streets, ...interiorFloors]) {
+      expect(
+        visited.has(keyPlatform.id),
+        `${chapter.id} ${keyPlatform.kind} ${keyPlatform.id} must be reachable from spawn`,
+      ).toBe(true);
+
+      const fromKey = new Set<string>([keyPlatform.id]);
+      const q2: Platform[] = [keyPlatform];
+      while (q2.length > 0) {
+        const cur = q2.shift()!;
+        if (cur.id === goalPlatform.id) break;
+        for (const next of chapter.platforms) {
+          if (fromKey.has(next.id)) continue;
+          if (canTransitionBetween(cur, next, chapter)) {
+            fromKey.add(next.id);
+            q2.push(next);
+          }
+        }
+      }
+      expect(
+        fromKey.has(goalPlatform.id),
+        `${chapter.id} ${keyPlatform.kind} ${keyPlatform.id} must have a climb-out path to goal`,
+      ).toBe(true);
     }
   });
 });
@@ -233,17 +477,21 @@ describe("physics simulation sanity and reachability checks", () => {
 
   it("Chapter 2 headwind rewards heavy Mino (>=68%) while updraft lifts light Mino", () => {
     const ch2 = createChapter2();
+    const headwindRoof = ch2.platforms.find((p) => p.id === "ch2-r4")!;
+    const updraftZone = (ch2.windZones ?? []).find((w) => w.id === "ch2-wind-up1")!;
+    const highOverpass = ch2.platforms.find((p) => p.id === "ch2-r7")!;
 
     // Heavy Mino strides cleanly right through headwind corridor ch2-r4
-    const heavyMino = createCat("p1", "Mino", 1760, 355, 76);
+    const startX = headwindRoof.x + 40;
+    const heavyMino = createCat("p1", "Mino", startX, headwindRoof.y, 76);
     heavyMino.grounded = true;
     for (let i = 0; i < 60; i++) {
       stepCatPhysics(heavyMino, { ...IDLE_INPUT, moveX: 1 }, ch2.platforms, [], 1 / 60, ch2.windZones);
     }
-    expect(heavyMino.x).toBeGreaterThan(1980);
+    expect(heavyMino.x).toBeGreaterThan(startX + 220);
 
     // Light Mino catches updraft ch2-wind-up1 (holding jump for full thermal soar) and rises above ch2-r7 (y=265)
-    const lightMino = createCat("p1", "Mino", 3220, 420, 20);
+    const lightMino = createCat("p1", "Mino", updraftZone.x + 95, 420, 20);
     for (let i = 0; i < 45; i++) {
       stepCatPhysics(
         lightMino,
@@ -254,7 +502,7 @@ describe("physics simulation sanity and reachability checks", () => {
         ch2.windZones,
       );
     }
-    expect(lightMino.y).toBeLessThan(265);
+    expect(lightMino.y).toBeLessThan(highOverpass.y);
   });
 
   it("Chapter 3 & Chapter 5 paired counterweight lifts are solvable by 1P solo players via real physics simulation", () => {
