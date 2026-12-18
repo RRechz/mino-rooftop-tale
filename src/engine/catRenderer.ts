@@ -1,6 +1,6 @@
 import { PALETTE, paletteRgba } from "./palette";
 import { getCatDimensions, getWeightTier } from "./physics";
-import type { CatEntity, CoatStyle, WeightTier } from "./types";
+import type { CatEntity, CatIdleBehavior, CoatStyle, WeightTier } from "./types";
 
 export interface CatRenderOptions {
   time: number;
@@ -9,6 +9,7 @@ export interface CatRenderOptions {
 }
 
 const HERO_SCALE = 1.26;
+const AMBIENT_SCALE = 0.96;
 
 interface CatPoseMetrics {
   chonk: number;
@@ -20,6 +21,7 @@ interface CatPoseMetrics {
   headX: number;
   headY: number;
   headR: number;
+  headTilt: number;
   neckX: number;
   neckY: number;
   stride: number;
@@ -28,6 +30,10 @@ interface CatPoseMetrics {
   tuck: number;
   phaseOffset: number;
   breath: number;
+  runSpeedNorm: number;
+  earBackAngle: number;
+  earFlattenY: number;
+  bodyPitch: number;
   isIdle: boolean;
   isRun: boolean;
   isJump: boolean;
@@ -35,6 +41,37 @@ interface CatPoseMetrics {
   isSlam: boolean;
   isAirTuck: boolean;
   isHappy: boolean;
+  isPetted: boolean;
+  isSwiping: boolean;
+  swipeProgress: number;
+  swipePower: number;
+  isMeowing: boolean;
+  meowTimer: number;
+  idleBehavior: CatIdleBehavior;
+  behaviorTime: number;
+  isSitting: boolean;
+  isGrooming: boolean;
+  isStretching: boolean;
+  isSleeping: boolean;
+  isTailChasing: boolean;
+  isPacing: boolean;
+  isCoopBoop: boolean;
+  isCoopGroom: boolean;
+  isAmbient: boolean;
+}
+
+interface FelinePawOptions {
+  x: number;
+  y: number;
+  rot: number;
+  pawW: number;
+  pawH: number;
+  pawFill: string;
+  isFar: boolean;
+  lifted?: boolean;
+  tucked?: boolean;
+  splayed?: boolean;
+  clawExtend?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -111,10 +148,23 @@ function evalCubicPoint(
   return { x, y, tx: dx / len, ty: dy / len };
 }
 
+function resolveIdleBehavior(cat: CatEntity): CatIdleBehavior {
+  const raw = cat.idleBehavior ?? "none";
+  if (cat.animState === "idle") {
+    return raw;
+  }
+  if (cat.grounded && raw === "pace") {
+    return "pace";
+  }
+  return "none";
+}
+
 function computePoseMetrics(
   cat: CatEntity,
   dims: { width: number; height: number },
   justAteTimer: number,
+  worldTime: number,
+  isAmbient = false,
 ): CatPoseMetrics {
   const weight = clamp(cat.weight, 0, 100);
   const chonk = weight / 100;
@@ -123,62 +173,206 @@ function computePoseMetrics(
   const animTime = safeNum(cat.animTime, 0);
   const vx = safeNum(cat.vx, 0);
 
-  const isIdle = cat.animState === "idle";
-  const isRun = cat.animState === "run";
+  const idleBehavior = resolveIdleBehavior(cat);
+  const isSitting = idleBehavior === "sit";
+  const isGrooming = idleBehavior === "groom";
+  const isStretching = idleBehavior === "stretch";
+  const isSleeping = idleBehavior === "sleep";
+  const isTailChasing = idleBehavior === "tailchase";
+  const isPacing = idleBehavior === "pace";
+  const isCoopBoop = idleBehavior === "coop_boop";
+  const isCoopGroom = idleBehavior === "coop_groom";
+
+  const isIdle = cat.animState === "idle" && !isPacing;
+  const isRun = cat.animState === "run" && !isPacing;
   const isJump = cat.animState === "jump";
   const isFall = cat.animState === "fall";
   const isSlam = cat.animState === "slam";
   const isAirTuck = isFall || isSlam;
-  const isHappy = justAteTimer > 0;
+
+  const pettedTimer = Math.max(0, safeNum(cat.pettedTimer, 0));
+  const isPetted = pettedTimer > 0;
+  const isHappy = justAteTimer > 0 || isPetted || isCoopBoop || isCoopGroom;
+
+  const swipeTimer = Math.max(0, safeNum(cat.swipeTimer, 0));
+  const isSwiping = swipeTimer > 0;
+  const swipeProgress = isSwiping ? clamp(1 - swipeTimer / 0.24, 0, 1) : 0;
+  const swipePower = clamp(safeNum(cat.swipePower, 1.5), 0.8, 3.5);
+
+  const meowTimer = Math.max(0, safeNum(cat.meowTimer, 0));
+  const isMeowing = meowTimer > 0;
 
   const phaseOffset = cat.id === "p2" ? 1.85 : 0;
+  const idleTimer = Math.max(0, safeNum(cat.idleTimer, 0));
+  const idleBehaviorTimer = Math.max(0, safeNum(cat.idleBehaviorTimer, 0));
+  const behaviorTime = animTime + idleBehaviorTimer * 0.1 + (idleTimer > 0 ? 0 : 0) + phaseOffset;
+
   const gallopFreq = 13.5 - chonk * 2.8;
   const gallopPhase = animTime * gallopFreq + phaseOffset;
-  const stride = isRun ? Math.sin(gallopPhase) : 0;
-  const speedRatio = clamp(Math.abs(vx) / 310, 0, 1.2);
-  const gallopHop = isRun ? Math.max(0, Math.sin(gallopPhase * 2 - 0.5)) * (3.6 - chonk * 1.4) * Math.max(0.4, speedRatio) : 0;
-  const tuck = isSlam ? 1 : isFall ? 0.62 : 0;
-  const breath = isIdle ? Math.sin(animTime * 2.6 + phaseOffset) * (0.022 + chonk * 0.014) : 0;
+  const stride = isRun ? Math.sin(gallopPhase) : isPacing ? Math.sin(behaviorTime * 5.2) * 0.55 : 0;
+  const runSpeedNorm = clamp(Math.abs(vx) / 320, 0, 1);
 
-  // Dramatic silhouette morph:
-  // Light: sleek athletic arch; Normal: cozy curved back; Heavy: pear-shaped chonky loaf
-  const poseStretchX = isRun
-    ? 1.07 + Math.abs(stride) * (0.065 - chonk * 0.02)
-    : isJump
-      ? 1.1 - chonk * 0.05
-      : isAirTuck
-        ? 0.88 - tuck * 0.07
-        : 1 + breath * 0.6;
-  const poseStretchY = isRun
-    ? 0.92 - stride * (0.04 - chonk * 0.015)
-    : isJump
-      ? 0.9 + chonk * 0.02
-      : isAirTuck
-        ? 1.08 + tuck * 0.08
-        : 1 - breath * 0.7;
+  let gallopHop = 0;
+  if (isRun) {
+    gallopHop =
+      Math.max(0, Math.sin(gallopPhase * 2 - 0.5)) *
+      (3.6 - chonk * 1.4) *
+      Math.max(0.4, runSpeedNorm);
+  } else if (isTailChasing) {
+    gallopHop = Math.abs(Math.sin(behaviorTime * 7.6)) * (3.8 - chonk * 1.1);
+  } else if (isPacing) {
+    gallopHop = Math.abs(Math.sin(behaviorTime * 5.2)) * 1.05;
+  }
+
+  const tuck = isSlam ? 1 : isFall ? 0.62 : 0;
+  const breathRate = isSleeping ? 1.45 : 2.6;
+  const breathAmp = isSleeping ? 0.048 + chonk * 0.018 : 0.022 + chonk * 0.014;
+  const breath = isIdle || isSleeping ? Math.sin(animTime * breathRate + phaseOffset) * breathAmp : 0;
+
+  // Dynamic ear sweep-back while running / high speed / slam / wind / swipe
+  const swipeImpulse = isSwiping ? Math.sin(swipeProgress * Math.PI) : 0;
+  const burnPin = cat.burnTimer > 0 ? 0.14 : 0;
+  let earBackAngle = 0;
+  if (isSlam) {
+    earBackAngle = -0.56;
+  } else if (isRun || runSpeedNorm > 0.18) {
+    earBackAngle = -(0.14 + runSpeedNorm * 0.44 + burnPin);
+  } else if (isAirTuck) {
+    earBackAngle = -0.22 * tuck;
+  } else if (isSleeping) {
+    earBackAngle = -0.14;
+  } else if (isPetted) {
+    earBackAngle = -0.18 + Math.sin(worldTime * 8) * 0.04;
+  }
+  if (isSwiping) {
+    earBackAngle -= swipeImpulse * (0.22 + clamp((swipePower - 1) * 0.08, 0, 0.18));
+  }
+
+  const earFlattenY = clamp(
+    1 -
+      (isSlam ? 0.24 : 0) -
+      runSpeedNorm * 0.15 -
+      burnPin * 0.45 -
+      swipeImpulse * 0.12 -
+      (isPetted ? 0.08 : 0),
+    0.66,
+    1,
+  );
+
+  // Silhouette proportions morph smoothly across weight tiers and idle poses
+  let poseStretchX = 1 + breath * 0.6;
+  let poseStretchY = 1 - breath * 0.7;
+
+  if (isRun) {
+    poseStretchX = 1.08 + Math.abs(stride) * (0.065 - chonk * 0.02);
+    poseStretchY = 0.91 - stride * (0.04 - chonk * 0.015);
+  } else if (isJump) {
+    poseStretchX = 1.11 - chonk * 0.05;
+    poseStretchY = 0.9 + chonk * 0.02;
+  } else if (isAirTuck) {
+    poseStretchX = 0.88 - tuck * 0.07;
+    poseStretchY = 1.08 + tuck * 0.08;
+  } else if (isSleeping) {
+    poseStretchX = 1.12 + breath * 0.9;
+    poseStretchY = 0.78 - breath * 0.95;
+  } else if (isSitting || isGrooming) {
+    poseStretchX = 0.88 + chonk * 0.06;
+    poseStretchY = 1.14 - chonk * 0.05 + breath * 0.55;
+  } else if (isStretching) {
+    poseStretchX = 1.24 - chonk * 0.05;
+    poseStretchY = 0.86;
+  } else if (isTailChasing) {
+    const wiggle = Math.sin(behaviorTime * 7.6);
+    poseStretchX = 0.95 + Math.abs(wiggle) * 0.06;
+    poseStretchY = 1.02 - Math.abs(wiggle) * 0.04;
+  } else if (isPacing) {
+    poseStretchX = 1.03 + Math.abs(stride) * 0.03;
+    poseStretchY = 0.97;
+  }
 
   const rx = dims.width * (0.45 + chonk * 0.1) * poseStretchX;
-  const ry = dims.height * (0.33 + chonk * 0.19) * poseStretchY;
+  const ry = dims.height * (0.34 + chonk * 0.18) * poseStretchY;
 
-  // Ground clearance: higher athletic belly when light, cozy low loaf when heavy
-  const groundClearance = isAirTuck ? 4.8 : Math.max(2.2, 6.8 - chonk * 4.5);
+  let groundClearance = isAirTuck ? 4.8 : Math.max(2.2, 6.6 - chonk * 4.4);
+  if (isSleeping) {
+    groundClearance = 0.6;
+  } else if (isSitting || isGrooming) {
+    groundClearance = 1.2;
+  } else if (isStretching) {
+    groundClearance = 3.2;
+  }
   const bodyCy = -ry - groundClearance;
 
-  // Head placement: proud & elevated on sleek neck when light; nestled adorably into shoulders when heavy
-  const headR = 11.4 + chonk * 2.3;
-  const headX =
-    rx * (0.78 - chonk * 0.28 - tuck * 0.17) +
+  // Unified head placement flowing directly from shoulders/neck
+  const headR = 11.4 + chonk * 2.25;
+  let headX =
+    rx * (0.74 - chonk * 0.25 - tuck * 0.16) +
     (isRun ? stride * 1.7 : 0) +
     (isJump ? 2.6 : 0);
-  const headY =
+  let headY =
     bodyCy -
-    ry * (0.52 - chonk * 0.3 - tuck * 0.2) +
-    chonkCurve * 2.6 +
-    (isRun ? -Math.max(0, stride) * 1.3 : 0) +
-    (isIdle ? Math.sin(animTime * 2.6 + phaseOffset) * 0.6 : 0);
+    ry * (0.5 - chonk * 0.28 - tuck * 0.2) +
+    chonkCurve * 2.4 +
+    (isRun ? -Math.max(0, stride) * 1.25 : 0) +
+    (isIdle ? Math.sin(animTime * 2.6 + phaseOffset) * 0.55 : 0);
 
-  const neckX = headX - headR * (0.34 - chonk * 0.08);
-  const neckY = headY + headR * (0.64 - chonk * 0.08);
+  let headTilt = isRun ? 0.06 * runSpeedNorm : 0;
+  let bodyPitch = 0;
+
+  if (isSitting) {
+    headX = rx * (0.46 - chonk * 0.12);
+    headY = bodyCy - ry * (0.76 - chonk * 0.14) + Math.sin(animTime * 2.4 + phaseOffset) * 0.45;
+    headTilt = Math.sin(behaviorTime * 1.3) * 0.06;
+  } else if (isGrooming) {
+    const lickBob = Math.sin(behaviorTime * 6.8);
+    headX = rx * (0.44 - chonk * 0.1) + lickBob * 1.1;
+    headY = bodyCy - ry * (0.64 - chonk * 0.12) + Math.max(0, lickBob) * 2.6;
+    headTilt = 0.22 + lickBob * 0.14;
+  } else if (isStretching) {
+    // Classic feline bow stretch: front low near paws, rump high!
+    headX = rx * 0.84;
+    headY = -headR * 0.92 - 2.2;
+    headTilt = 0.2;
+    bodyPitch = 0.18;
+  } else if (isSleeping) {
+    headX = rx * 0.52;
+    headY = -headR * 0.88 - 0.5 + breath * 12;
+    headTilt = 0.22;
+  } else if (isTailChasing) {
+    const turn = Math.sin(behaviorTime * 7.6);
+    headX = rx * (0.34 - Math.abs(turn) * 0.14);
+    headY = bodyCy - ry * 0.62 - Math.abs(turn) * 1.8;
+    headTilt = -0.34 + turn * 0.2;
+    bodyPitch = turn * 0.09;
+  } else if (isPacing) {
+    const sniffBob = Math.sin(behaviorTime * 6.2);
+    headX = rx * 0.82;
+    headY = bodyCy - ry * 0.16 + sniffBob * 1.25;
+    headTilt = 0.2 + sniffBob * 0.06;
+  } else if (isCoopBoop) {
+    const boop = Math.sin(behaviorTime * 4.4);
+    headX = rx * (0.74 - chonk * 0.18) + Math.max(0, boop) * 3.2;
+    headY = bodyCy - ry * (0.42 - chonk * 0.18) + boop * 1.1;
+    headTilt = 0.16 + boop * 0.09;
+  } else if (isCoopGroom) {
+    const lick = Math.sin(behaviorTime * 6.0);
+    headX = rx * (0.7 - chonk * 0.18) + lick * 1.8;
+    headY = bodyCy - ry * (0.46 - chonk * 0.18) + Math.max(0, lick) * 2.1;
+    headTilt = 0.22 + lick * 0.12;
+  }
+
+  if (isSwiping) {
+    headX += swipeImpulse * (2.6 + (swipePower - 1) * 0.9);
+    headTilt += swipeImpulse * 0.08;
+  }
+
+  if (isPetted) {
+    headY += 1.4;
+    headTilt = -0.07 + Math.sin(worldTime * 5.5) * 0.05;
+  }
+
+  const neckX = headX - headR * (0.32 - chonk * 0.08);
+  const neckY = headY + headR * (0.62 - chonk * 0.08);
 
   return {
     chonk,
@@ -190,6 +384,7 @@ function computePoseMetrics(
     headX,
     headY,
     headR,
+    headTilt,
     neckX,
     neckY,
     stride,
@@ -198,6 +393,10 @@ function computePoseMetrics(
     tuck,
     phaseOffset,
     breath,
+    runSpeedNorm,
+    earBackAngle,
+    earFlattenY,
+    bodyPitch,
     isIdle,
     isRun,
     isJump,
@@ -205,14 +404,33 @@ function computePoseMetrics(
     isSlam,
     isAirTuck,
     isHappy,
+    isPetted,
+    isSwiping,
+    swipeProgress,
+    swipePower,
+    isMeowing,
+    meowTimer,
+    idleBehavior,
+    behaviorTime,
+    isSitting,
+    isGrooming,
+    isStretching,
+    isSleeping,
+    isTailChasing,
+    isPacing,
+    isCoopBoop,
+    isCoopGroom,
+    isAmbient,
   };
 }
 
 /**
- * Traces the sculptural body silhouette:
- * - Light: sleek athletic arched spine with graceful tapered waist.
- * - Normal: soft rounded back and cozy tummy.
- * - Heavy: iconic Muchineko pear-shaped chonky loaf with low plush belly & plump haunch.
+ * Traces the sculptural soft pear-shaped Muchineko body silhouette across all weights and idle poses:
+ * - Light: sleek athletic arch flowing into shoulders.
+ * - Normal: cohesive soft rounded pear curve.
+ * - Heavy: plush pear-shaped chonky loaf with low cozy belly & plump haunch.
+ * - Stretch: classic feline bow stretch (chest dipped low forward, rump raised high).
+ * - Sleep: curled cozy catnap ball resting flush on ground.
  */
 function traceCatBodyPath(
   ctx: CanvasRenderingContext2D,
@@ -221,24 +439,85 @@ function traceCatBodyPath(
   bodyCy: number,
   chonk: number,
   tuck: number,
+  pose?: CatPoseMetrics,
 ): void {
-  const pear = clamp(chonk * 0.92 + chonk * chonk * 0.28, 0, 1) * (1 - tuck * 0.34);
-  const sleekArch = clamp((0.4 - chonk) / 0.4, 0, 1) * (1 - tuck * 0.5);
+  if (pose?.isStretching) {
+    // Classic feline bow stretch: rump high in back, dipped chest low in front!
+    const rumpX = -rx * 0.88;
+    const rumpTopY = bodyCy - ry * 1.24;
+    const chestX = rx * 0.94;
+    const chestY = -5.5;
+    const bellyY = -2.2;
+
+    ctx.moveTo(rumpX * 0.4, rumpTopY);
+    ctx.bezierCurveTo(
+      rx * 0.08,
+      rumpTopY + ry * 0.55,
+      rx * 0.52,
+      bodyCy + ry * 0.25,
+      chestX,
+      chestY - 4.2,
+    );
+    ctx.quadraticCurveTo(chestX + 2.8, chestY + 1.8, rx * 0.48, bellyY);
+    ctx.bezierCurveTo(
+      -rx * 0.12,
+      bellyY + 1.2,
+      -rx * 0.64,
+      bodyCy + ry * 0.62,
+      rumpX,
+      bodyCy - ry * 0.08,
+    );
+    ctx.bezierCurveTo(
+      rumpX - rx * 0.16,
+      rumpTopY + ry * 0.35,
+      rumpX * 0.82,
+      rumpTopY - ry * 0.05,
+      rumpX * 0.4,
+      rumpTopY,
+    );
+    ctx.closePath();
+    return;
+  }
+
+  if (pose?.isSleeping) {
+    // Cozy curled catnap ball resting flush on y = 0
+    const topY = bodyCy - ry * 0.92;
+    const botY = -0.8;
+    const rightX = rx * 1.04;
+    const leftX = -rx * 1.04;
+
+    ctx.moveTo(0, topY);
+    ctx.bezierCurveTo(rx * 0.68, topY, rightX, bodyCy - ry * 0.18, rightX, botY - ry * 0.34);
+    ctx.quadraticCurveTo(rightX, botY, rx * 0.52, botY);
+    ctx.lineTo(-rx * 0.52, botY);
+    ctx.quadraticCurveTo(leftX, botY, leftX, botY - ry * 0.34);
+    ctx.bezierCurveTo(leftX, bodyCy - ry * 0.18, -rx * 0.68, topY, 0, topY);
+    ctx.closePath();
+    return;
+  }
+
+  const isSeatedLoaf = Boolean(pose?.isSitting || pose?.isGrooming);
+  const pearBase = clamp(chonk * 0.92 + chonk * chonk * 0.28, 0, 1) * (1 - tuck * 0.34);
+  const pear = isSeatedLoaf ? Math.max(0.68, pearBase) : pearBase;
+  const sleekArch = isSeatedLoaf
+    ? 0
+    : clamp((0.42 - chonk) / 0.42, 0, 1) * (1 - tuck * 0.5);
 
   const topY = bodyCy - ry * (1 + sleekArch * 0.07 - tuck * 0.04);
-  const botY = bodyCy + ry * (1 + pear * 0.1 - sleekArch * 0.06);
-  const rightX = rx * (1 + pear * 0.06);
-  const leftX = -rx * (1 + pear * 0.14);
-  const rightMidY = bodyCy + ry * (0.04 + pear * 0.24);
-  const leftMidY = bodyCy + ry * (0.06 + pear * 0.28);
+  const botY = isSeatedLoaf ? -1.4 : bodyCy + ry * (1 + pear * 0.1 - sleekArch * 0.06);
+  const rightX = rx * (1 + pear * 0.05);
+  const leftX = -rx * (1 + pear * 0.16);
+  const rightMidY = bodyCy + ry * (0.06 + pear * 0.24);
+  const leftMidY = bodyCy + ry * (0.08 + pear * 0.28);
 
-  const topCtrlR = rx * (0.54 - pear * 0.17);
-  const topCtrlL = rx * (0.56 - pear * 0.16);
-  const botCtrlR = rx * (0.55 + pear * 0.17);
-  const botCtrlL = rx * (0.56 + pear * 0.23);
-  const upCtrlR = ry * (0.54 + pear * 0.12);
+  // Tapered upper shoulders flow seamlessly into the neck/head for a unified Muchineko pear silhouette
+  const topCtrlR = rx * (0.48 - pear * 0.18);
+  const topCtrlL = rx * (0.52 - pear * 0.16);
+  const botCtrlR = rx * (0.58 + pear * 0.18);
+  const botCtrlL = rx * (0.6 + pear * 0.24);
+  const upCtrlR = ry * (0.56 + pear * 0.12);
   const downCtrlR = ry * (0.5 - pear * 0.1);
-  const upCtrlL = ry * (0.55 + pear * 0.15);
+  const upCtrlL = ry * (0.56 + pear * 0.15);
   const downCtrlL = ry * (0.5 - pear * 0.1);
 
   ctx.moveTo(0, topY);
@@ -249,18 +528,93 @@ function traceCatBodyPath(
   ctx.closePath();
 }
 
+/**
+ * Smooth coat-matched neck/shoulder bridge so head and torso read as one unified organic silhouette.
+ */
+function drawNeckShoulderBridge(
+  ctx: CanvasRenderingContext2D,
+  coat: CoatStyle,
+  pose: CatPoseMetrics,
+): void {
+  if (pose.isSleeping) return;
+
+  const { headX, headY, headR, rx, ry, bodyCy } = pose;
+  const shoulderTopX = rx * 0.24;
+  const shoulderTopY = bodyCy - ry * 0.84;
+  const chestFrontX = rx * 0.72;
+  const chestFrontY = bodyCy + ry * 0.05;
+
+  const bridgeFill = coat === "tuxedo" ? PALETTE.cream : getCoatBaseColor(coat);
+
+  ctx.save();
+  ctx.fillStyle = bridgeFill;
+  ctx.beginPath();
+  ctx.moveTo(shoulderTopX, shoulderTopY);
+  ctx.quadraticCurveTo(
+    (shoulderTopX + headX) * 0.5,
+    Math.min(shoulderTopY, headY) - 1.5,
+    headX - headR * 0.12,
+    headY - headR * 0.22,
+  );
+  ctx.lineTo(headX + headR * 0.34, headY + headR * 0.65);
+  ctx.quadraticCurveTo(
+    (chestFrontX + headX) * 0.5 + 2,
+    (chestFrontY + headY) * 0.5 + 3,
+    chestFrontX,
+    chestFrontY,
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle dorsal dark neck contour for tuxedo/tabby continuity
+  if (coat === "tuxedo" || coat === "tabby") {
+    ctx.fillStyle = coat === "tuxedo" ? PALETTE.ink : PALETTE.taupe;
+    ctx.beginPath();
+    ctx.moveTo(shoulderTopX, shoulderTopY);
+    ctx.quadraticCurveTo(
+      (shoulderTopX + headX) * 0.5,
+      Math.min(shoulderTopY, headY) - 1.2,
+      headX - headR * 0.16,
+      headY - headR * 0.18,
+    );
+    ctx.lineTo(headX - headR * 0.42, headY + headR * 0.34);
+    ctx.lineTo(shoulderTopX - 2, shoulderTopY + 6);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Smooth nape ink flow line connecting back of head into upper spine
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2.05;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(shoulderTopX, shoulderTopY);
+  ctx.quadraticCurveTo(
+    (shoulderTopX + headX) * 0.46,
+    Math.min(shoulderTopY, headY) - 1.2,
+    headX - headR * 0.42,
+    headY - headR * 0.12,
+  );
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawGroundShadow(
   ctx: CanvasRenderingContext2D,
-  cat: CatEntity,
+  grounded: boolean,
+  vy: number,
   dims: { width: number; height: number },
   chonk: number,
+  scale: number,
+  extraWidthScale = 1,
 ): void {
-  const airFactor = cat.grounded ? 1 : clamp(1 - Math.abs(safeNum(cat.vy)) / 920, 0.35, 0.72);
-  const shadowRx = dims.width * HERO_SCALE * (0.44 + chonk * 0.12) * airFactor;
+  const airFactor = grounded ? 1 : clamp(1 - Math.abs(safeNum(vy)) / 920, 0.35, 0.72);
+  const shadowRx = dims.width * scale * (0.44 + chonk * 0.12) * airFactor * extraWidthScale;
   const shadowRy = (3.4 + chonk * 1.9) * airFactor;
 
   ctx.save();
-  ctx.fillStyle = paletteRgba("ink", cat.grounded ? 0.17 + chonk * 0.08 : 0.09);
+  ctx.fillStyle = paletteRgba("ink", grounded ? 0.17 + chonk * 0.08 : 0.09);
   ctx.beginPath();
   ctx.ellipse(0, 0.8, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -415,22 +769,25 @@ function drawBurnAuraAndPuffs(
 
 /**
  * Lush multi-segment tapered Bézier tail with 3 dynamic control points (p0 -> p1 -> p2 -> p3).
- * Drawn as a filled tapered plush polygon with crisp ink contour and coat-specific markings.
+ * Responds to movement, weight, and every idle/co-op behavior!
  */
 function drawCatTail(
   ctx: CanvasRenderingContext2D,
-  cat: CatEntity,
+  coatStyle: CoatStyle,
+  vxRaw: number,
+  vyRaw: number,
+  animTimeRaw: number,
   pose: CatPoseMetrics,
 ): void {
-  const { rx, ry, bodyCy, chonk, phaseOffset, tuck, gallopPhase } = pose;
-  const animTime = safeNum(cat.animTime, 0);
-  const vx = safeNum(cat.vx, 0);
-  const vy = safeNum(cat.vy, 0);
+  const { rx, ry, bodyCy, chonk, phaseOffset, tuck, gallopPhase, behaviorTime } = pose;
+  const animTime = safeNum(animTimeRaw, 0);
+  const vx = safeNum(vxRaw, 0);
+  const vy = safeNum(vyRaw, 0);
   const velDrag = clamp(Math.abs(vx) / 340, 0, 1);
   const vyFactor = clamp(vy / 520, -1, 1);
 
-  const p0x = -rx * (0.8 + chonk * 0.05);
-  const p0y = bodyCy + ry * (0.04 + chonk * 0.14);
+  let p0x = -rx * (0.8 + chonk * 0.05);
+  let p0y = bodyCy + ry * (0.04 + chonk * 0.14);
 
   let p1x: number;
   let p1y: number;
@@ -439,7 +796,50 @@ function drawCatTail(
   let p3x: number;
   let p3y: number;
 
-  if (pose.isAirTuck) {
+  if (pose.isSleeping) {
+    // Curled cozily around the catnap ball resting along ground
+    p0x = -rx * 0.86;
+    p0y = -4.2;
+    const breatheShift = pose.breath * 10;
+    p1x = -rx * 1.14;
+    p1y = -1.8 + breatheShift;
+    p2x = -rx * 0.56;
+    p2y = 0.6;
+    p3x = rx * 0.34;
+    p3y = -1.6 + Math.sin(animTime * 1.2 + phaseOffset) * 0.5;
+  } else if (pose.isStretching) {
+    // High upright curling happy stretch hook!
+    p0x = -rx * 0.84;
+    p0y = bodyCy - ry * 0.52;
+    const sway = Math.sin(behaviorTime * 2.8) * 2.5;
+    p1x = p0x - rx * 0.28;
+    p1y = p0y - 14;
+    p2x = p0x - rx * 0.12 + sway;
+    p2y = p0y - 28;
+    p3x = p0x + rx * 0.24 + sway * 1.3;
+    p3y = p0y - 24;
+  } else if (pose.isTailChasing) {
+    // Lively whipping curly loop that the cat wiggles back to watch!
+    const whip = Math.sin(behaviorTime * 10.5);
+    const whipCos = Math.cos(behaviorTime * 10.5);
+    p1x = p0x - rx * 0.58;
+    p1y = p0y - 10 + whip * 6;
+    p2x = p0x - rx * (0.36 - whipCos * 0.34);
+    p2y = p0y - 26 + whip * 7;
+    p3x = p0x + rx * (0.14 + whipCos * 0.26);
+    p3y = p0y - 18 - whip * 8;
+  } else if (pose.isSitting || pose.isGrooming) {
+    // Graceful curled floor-sweeping tail tip slowly twitching
+    p0x = -rx * 0.82;
+    p0y = -5.5;
+    const slowCurl = Math.sin(behaviorTime * 1.8) * 3.8;
+    p1x = p0x - rx * 0.52;
+    p1y = -2.8;
+    p2x = p0x - rx * 0.68 + slowCurl * 0.4;
+    p2y = -14 + slowCurl * 0.3;
+    p3x = p0x - rx * 0.22 + slowCurl;
+    p3y = -17.5 - Math.abs(slowCurl) * 0.2;
+  } else if (pose.isAirTuck) {
     // Tucked snugly around cannonball haunch
     p1x = p0x - rx * (0.48 - tuck * 0.15);
     p1y = p0y + ry * 0.18;
@@ -466,9 +866,19 @@ function drawCatTail(
     p2y = p0y + 14 + vyFactor * 6 - wave * 0.6;
     p3x = p0x - rx * 1.04;
     p3y = p0y + 22 + vyFactor * 4 + wave;
+  } else if (pose.isPacing) {
+    // Curious gently bobbing walking tail
+    const sway = Math.sin(behaviorTime * 4.5) * 3.6;
+    p1x = p0x - rx * 0.48;
+    p1y = p0y - 6;
+    p2x = p0x - rx * 0.68;
+    p2y = p0y - 19 + sway * 0.4;
+    p3x = p0x - rx * 0.34 + sway;
+    p3y = p0y - 24 + sway * 0.3;
   } else {
-    // Idle: graceful upright question-mark S-curve with gentle sway + playful periodic tip flick
-    const slowSway = Math.sin(animTime * 2.0 + phaseOffset) * 4.4;
+    // Idle / Co-op / Petted: upright question-mark S-curve with gentle sway + periodic tip flick
+    const happyBoost = pose.isPetted || pose.isCoopBoop || pose.isCoopGroom ? 1.55 : 1;
+    const slowSway = Math.sin(animTime * 2.1 * happyBoost + phaseOffset) * 4.4;
     const flickCycle = (animTime + phaseOffset * 0.7) % 3.2;
     const tipFlick =
       flickCycle < 0.36
@@ -495,7 +905,6 @@ function drawCatTail(
     const pt = evalCubicPoint(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, t);
     const nx = -pt.ty;
     const ny = pt.tx;
-    // Fluffy taper: thick base -> gently plush mid -> rounded tip
     const taper = 1 - t * 0.38 + Math.sin(t * Math.PI) * 0.16;
     const r = tipHalfW + (baseHalfW - tipHalfW) * Math.max(0, taper);
     spinePts.push({ x: pt.x, y: pt.y, nx, ny, r });
@@ -504,11 +913,11 @@ function drawCatTail(
   }
 
   const tailFill =
-    cat.coatStyle === "tuxedo"
+    coatStyle === "tuxedo"
       ? PALETTE.ink
-      : cat.coatStyle === "van"
+      : coatStyle === "van"
         ? PALETTE.graphite
-        : cat.coatStyle === "tabby"
+        : coatStyle === "tabby"
           ? PALETTE.taupe
           : PALETTE.mist;
 
@@ -518,7 +927,6 @@ function drawCatTail(
     for (let i = 1; i <= steps; i++) {
       ctx.lineTo(leftPts[i].x, leftPts[i].y);
     }
-    // Rounded fluffy tip cap
     const end = spinePts[steps];
     const tipAngle = Math.atan2(end.ny, end.nx);
     ctx.arc(end.x, end.y, end.r, tipAngle, tipAngle + Math.PI, true);
@@ -538,15 +946,13 @@ function drawCatTail(
   traceTailOutline();
   ctx.clip();
 
-  if (cat.coatStyle === "tuxedo") {
-    // Classic white-tipped tuxedo tail!
+  if (coatStyle === "tuxedo") {
     const tip = spinePts[steps];
     ctx.fillStyle = PALETTE.cream;
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, tip.r * 1.45, 0, Math.PI * 2);
     ctx.fill();
-  } else if (cat.coatStyle === "tabby") {
-    // Crisp dark ink mackerel rings along the tail
+  } else if (coatStyle === "tabby") {
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 2.2;
     for (const idx of [3, 6, 9]) {
@@ -561,8 +967,7 @@ function drawCatTail(
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, tip.r * 1.2, 0, Math.PI * 2);
     ctx.fill();
-  } else if (cat.coatStyle === "van") {
-    // Signature dark graphite/ink fluffy Van tail with soft subtle mist ring
+  } else if (coatStyle === "van") {
     const mid = spinePts[6];
     ctx.strokeStyle = paletteRgba("mist", 0.5);
     ctx.lineWidth = 2.2;
@@ -570,8 +975,7 @@ function drawCatTail(
     ctx.moveTo(mid.x - mid.nx * (mid.r + 1), mid.y - mid.ny * (mid.r + 1));
     ctx.lineTo(mid.x + mid.nx * (mid.r + 1), mid.y + mid.ny * (mid.r + 1));
     ctx.stroke();
-  } else if (cat.coatStyle === "calico-mono") {
-    // Artistic graphite & taupe calico patches on tail
+  } else if (coatStyle === "calico-mono") {
     const sA = spinePts[4];
     const sB = spinePts[9];
     ctx.fillStyle = PALETTE.graphite;
@@ -605,162 +1009,388 @@ function drawCatTail(
 }
 
 /**
- * Articulated limbs & paws with subtle leg stems, tuxedo white mittens, and cute #BEBBAD toe-bean pads
- * visible on lifted paws during jumps!
+ * Real sculpted feline paw (NOT a plain oval!):
+ * - Curved ankle/wrist notch entering a sculpted arched instep & forward toe bulge
+ * - 2 crisp subtle toe-cleft ink lines separating 3 distinct cat toes
+ * - Soft metacarpal pad + 3 tiny taupe toe-bean pads visible when lifted/leaping/running/grooming
+ * - Optional extended claws during paw swipe!
+ */
+function drawFelinePaw(ctx: CanvasRenderingContext2D, opts: FelinePawOptions): void {
+  const {
+    x,
+    y,
+    rot,
+    pawW,
+    pawH,
+    pawFill,
+    isFar,
+    lifted = false,
+    tucked = false,
+    splayed = false,
+    clawExtend = 0,
+  } = opts;
+
+  const w = pawW * (splayed ? 1.15 : 1);
+  const h = pawH * (tucked ? 0.96 : 1.04);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+
+  // Extended subtle monochrome claws during active paw swipe!
+  if (clawExtend > 0.08 && !isFar) {
+    const ext = clamp(clawExtend, 0, 1);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.35;
+    ctx.lineCap = "round";
+    for (let i = -1; i <= 1; i++) {
+      const cy = i * h * 0.42;
+      const sx = w * 0.84;
+      const ex = w * (0.95 + ext * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(sx, cy);
+      ctx.quadraticCurveTo((sx + ex) * 0.55, cy - 1.1 * ext, ex, cy + 1.1 * ext);
+      ctx.stroke();
+    }
+  }
+
+  // Sculpted feline paw outline (curved wrist/ankle -> arched top -> rounded toe knuckle -> cushioned sole)
+  ctx.fillStyle = pawFill;
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = isFar ? 1.55 : 1.85;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  if (tucked) {
+    // Neat tucked feline paw with visible wrist contour and flat resting sole
+    ctx.moveTo(-w * 0.78, -h * 0.82);
+    ctx.quadraticCurveTo(-w * 0.12, -h * 0.96, w * 0.46, -h * 0.62);
+    ctx.bezierCurveTo(w * 1.06, -h * 0.34, w * 1.14, h * 0.52, w * 0.68, h * 0.82);
+    ctx.lineTo(-w * 0.62, h * 0.84);
+    ctx.bezierCurveTo(-w * 1.0, h * 0.68, -w * 1.02, -h * 0.25, -w * 0.78, -h * 0.82);
+  } else {
+    // Expressive reaching / stepping feline paw with sculpted heel notch & forward toes
+    ctx.moveTo(-w * 0.84, -h * 0.58);
+    ctx.quadraticCurveTo(-w * 0.14, -h * 0.98, w * 0.46, -h * 0.7);
+    ctx.bezierCurveTo(w * 1.08, -h * 0.48, w * 1.16, h * 0.44, w * 0.66, h * 0.82);
+    ctx.quadraticCurveTo(0, h * 0.96, -w * 0.66, h * 0.74);
+    ctx.bezierCurveTo(-w * 1.04, h * 0.54, -w * 1.02, -h * 0.18, -w * 0.84, -h * 0.58);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle curved wrist/ankle cuff accent on tucked/idle near paws
+  if (tucked && !isFar) {
+    ctx.strokeStyle = paletteRgba("ink", 0.28);
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.64, -h * 0.66);
+    ctx.quadraticCurveTo(-w * 0.22, -h * 0.34, -w * 0.48, h * 0.18);
+    ctx.stroke();
+  }
+
+  // Soft underside paw-pad & toe-bean silhouette when lifted / leaping / running / grooming
+  if (lifted) {
+    ctx.fillStyle = PALETTE.taupe;
+    // Soft metacarpal cushion pad
+    ctx.beginPath();
+    ctx.ellipse(-w * 0.12, h * 0.24, w * 0.3, h * 0.34, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    // 3 tiny feline toe-bean pads
+    ctx.beginPath();
+    ctx.arc(w * 0.32, -h * 0.26, Math.max(0.65, w * 0.13), 0, Math.PI * 2);
+    ctx.arc(w * 0.48, h * 0.08, Math.max(0.65, w * 0.13), 0, Math.PI * 2);
+    ctx.arc(w * 0.3, h * 0.42, Math.max(0.62, w * 0.12), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 2 subtle crisp toe-cleft ink lines (defining 3 distinct feline toes!)
+  ctx.strokeStyle = paletteRgba("ink", isFar ? 0.45 : 0.72);
+  ctx.lineWidth = isFar ? 0.9 : 1.08;
+  ctx.beginPath();
+  // Upper toe cleft
+  ctx.moveTo(w * 0.44, -h * 0.08);
+  ctx.quadraticCurveTo(w * 0.72, -h * 0.02, w * 0.94, h * 0.1);
+  // Lower toe cleft
+  ctx.moveTo(w * 0.34, h * 0.32);
+  ctx.quadraticCurveTo(w * 0.64, h * 0.4, w * 0.84, h * 0.52);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Articulated feline limbs with natural bent joints (elbow/hock) and real sculpted cat paws.
  */
 function drawCatLimbs(
   ctx: CanvasRenderingContext2D,
-  cat: CatEntity,
+  coatStyle: CoatStyle,
   pose: CatPoseMetrics,
   side: "far" | "near",
 ): void {
-  const { rx, ry, bodyCy, chonk, gallopPhase, tuck } = pose;
+  const { rx, ry, bodyCy, chonk, gallopPhase, tuck, behaviorTime } = pose;
   const isFar = side === "far";
 
   const legFill = isFar
-    ? cat.coatStyle === "tuxedo"
+    ? coatStyle === "tuxedo"
       ? PALETTE.graphite
       : PALETTE.taupe
-    : cat.coatStyle === "tuxedo"
+    : coatStyle === "tuxedo"
       ? PALETTE.ink
-      : getCoatBaseColor(cat.coatStyle);
+      : getCoatBaseColor(coatStyle);
 
   const pawFill = isFar
-    ? cat.coatStyle === "calico-mono" || cat.coatStyle === "tabby"
+    ? coatStyle === "calico-mono" || coatStyle === "tabby"
       ? PALETTE.taupe
       : PALETTE.mist
     : PALETTE.cream;
 
-  const pawW = 5.5 - chonk * 0.35;
-  const pawH = 3.4 + (1 - chonk) * 0.45;
-  const phaseShift = isFar ? 0.58 : 0;
+  const pawW = 5.6 - chonk * 0.3;
+  const pawH = 3.55 + (1 - chonk) * 0.42;
+  const phaseShift = isFar ? 0.62 : 0;
   const sideOffsetX = isFar ? 3.2 : -1.2;
 
-  // Anchored cleanly at y = 0 when idle/standing (bottom of paw touches y = 0!)
+  // Sleeping catnap: paws tucked softly right under chin
+  if (pose.isSleeping) {
+    if (isFar) return;
+    drawFelinePaw(ctx, {
+      x: rx * 0.72,
+      y: -pawH * 0.72,
+      rot: 0.08,
+      pawW: pawW * 0.92,
+      pawH: pawH * 0.82,
+      pawFill,
+      isFar: false,
+      tucked: true,
+    });
+    return;
+  }
+
   let backX = -rx * (0.44 - chonk * 0.06) + sideOffsetX;
-  let backY = -pawH;
+  let backY = -pawH * 0.82;
   let backRot = 0;
 
   let frontX = rx * (0.42 - chonk * 0.06) + sideOffsetX;
-  let frontY = -pawH;
+  let frontY = -pawH * 0.82;
   let frontRot = 0;
 
-  let showBackBeans = false;
-  let showFrontBeans = false;
+  let backLifted = false;
+  let frontLifted = false;
+  let frontTucked = false;
+  let backTucked = false;
+  let frontSplayed = false;
+  let frontClawExtend = 0;
 
   if (pose.isRun) {
     const s = Math.sin(gallopPhase + phaseShift);
     const liftBack = Math.max(0, -s);
     const liftFront = Math.max(0, s);
-    const reach = 10.2 - chonk * 3.6;
+    const reach = 10.6 - chonk * 3.4;
 
     backX = -rx * 0.44 - s * reach + sideOffsetX * 0.6;
-    backY = -pawH - liftBack * (6.2 - chonk * 2.1);
-    backRot = s * 0.52;
+    backY = -pawH * 0.82 - liftBack * (6.6 - chonk * 2.0);
+    backRot = s * 0.56;
+    backLifted = liftBack > 0.28;
 
     frontX = rx * 0.44 + s * reach + sideOffsetX * 0.6;
-    frontY = -pawH - liftFront * (6.8 - chonk * 2.1);
-    frontRot = -s * 0.55;
+    frontY = -pawH * 0.82 - liftFront * (7.2 - chonk * 2.0);
+    frontRot = -s * 0.58;
+    frontLifted = liftFront > 0.25;
   } else if (pose.isJump) {
-    // Stretched superman leap — lifted paws show adorable #BEBBAD toe-bean pads!
-    backX = -rx * 0.68 + sideOffsetX * 0.7;
+    // Expressive reaching forepaws + pushing-off hind paws showing feline toe-bean undersides!
+    backX = -rx * 0.7 + sideOffsetX * 0.7;
     backY = bodyCy + ry * 0.94 + (isFar ? -1.4 : 1.4);
-    backRot = 0.58;
-    showBackBeans = !isFar;
+    backRot = 0.62;
+    backLifted = true;
 
-    frontX = rx * 0.72 + sideOffsetX * 0.6;
-    frontY = bodyCy + ry * 0.42 + (isFar ? -2.2 : 1.4);
-    frontRot = -0.62;
-    showFrontBeans = !isFar;
+    frontX = rx * 0.76 + sideOffsetX * 0.6;
+    frontY = bodyCy + ry * 0.36 + (isFar ? -2.2 : 1.4);
+    frontRot = -0.64;
+    frontLifted = true;
   } else if (pose.isAirTuck) {
-    // Tucked snugly underneath round cannonball loaf
     backX = -rx * (0.32 - tuck * 0.07) + sideOffsetX * 0.5;
     backY = bodyCy + ry * (0.96 - tuck * 0.05);
     backRot = -0.26;
+    backTucked = true;
 
     frontX = rx * (0.32 - tuck * 0.07) + sideOffsetX * 0.5;
     frontY = bodyCy + ry * (0.96 - tuck * 0.05);
     frontRot = 0.26;
-  } else if (chonk > 0.65) {
-    // Heavy loaf: stubby neat paws tucked close under plush belly, still grounded at y = 0
-    backX = -rx * 0.35 + sideOffsetX * 0.5;
-    frontX = rx * 0.34 + sideOffsetX * 0.5;
-    backY = -pawH;
-    frontY = -pawH;
+    frontTucked = true;
+  } else if (pose.isStretching) {
+    // Bow stretch: front paws extended far forward low along y = 0, hind paws planted tall under high rump
+    backX = -rx * 0.72 + sideOffsetX * 0.5;
+    backY = -pawH * 0.82;
+    backRot = 0.05;
+
+    frontX = rx * 1.24 + sideOffsetX * 0.45;
+    frontY = -pawH * 0.75;
+    frontRot = -0.06;
+    frontSplayed = true;
+  } else if (pose.isGrooming) {
+    // Seated neat hind paw + raised articulated near front paw rhythmically wiping cheek!
+    backX = -rx * 0.36 + sideOffsetX * 0.45;
+    backY = -pawH * 0.82;
+    backTucked = true;
+
+    if (!isFar) {
+      const wipe = Math.sin(behaviorTime * 6.8);
+      const wipeCos = Math.cos(behaviorTime * 6.8);
+      frontX = pose.headX + pose.headR * 0.36 + wipeCos * 2.2;
+      frontY = pose.headY + pose.headR * 0.26 + wipe * 3.2;
+      frontRot = -1.25 + wipe * 0.26;
+      frontLifted = true;
+    } else {
+      frontX = rx * 0.46;
+      frontY = -pawH * 0.82;
+      frontTucked = true;
+    }
+  } else if (pose.isSitting) {
+    // Neat seated loaf: haunch tucked, twin front paws placed neatly together at ground
+    backX = -rx * 0.38 + sideOffsetX * 0.45;
+    backY = -pawH * 0.82;
+    backTucked = true;
+
+    frontX = rx * 0.44 + (isFar ? 4.0 : 0.6);
+    frontY = -pawH * 0.82;
+    frontTucked = true;
+  } else if (pose.isPacing) {
+    // Smooth curious walking gait
+    const s = Math.sin(behaviorTime * 5.2 + phaseShift);
+    const reach = 6.2 - chonk * 1.4;
+    backX = -rx * 0.42 - s * reach + sideOffsetX * 0.5;
+    backY = -pawH * 0.82 - Math.max(0, -s) * 2.8;
+    backRot = s * 0.28;
+    backLifted = -s > 0.45;
+
+    frontX = rx * 0.44 + s * reach + sideOffsetX * 0.5;
+    frontY = -pawH * 0.82 - Math.max(0, s) * 3.0;
+    frontRot = -s * 0.3;
+    frontLifted = s > 0.45;
+  } else if (pose.isTailChasing) {
+    const hop = Math.sin(behaviorTime * 7.6 + phaseShift);
+    backX = -rx * 0.42 + hop * 4.5 + sideOffsetX * 0.5;
+    backY = -pawH * 0.82 - Math.max(0, hop) * 3.5;
+    backRot = -hop * 0.35;
+    backLifted = hop > 0.3;
+
+    frontX = rx * 0.4 - hop * 4.2 + sideOffsetX * 0.5;
+    frontY = -pawH * 0.82 - Math.max(0, -hop) * 3.5;
+    frontRot = hop * 0.35;
+    frontLifted = -hop > 0.3;
+  } else if (pose.isCoopGroom && !isFar) {
+    // Affectionate co-op groom: gently lifted front paw leaning toward friend
+    const wave = Math.sin(behaviorTime * 6.0);
+    frontX = rx * 0.78 + wave * 2.4;
+    frontY = bodyCy + ry * 0.1 + Math.abs(wave) * 2.2;
+    frontRot = -0.78 + wave * 0.22;
+    frontLifted = true;
+    backTucked = true;
+  } else {
+    // Cozy idle / heavy loaf: neatly tucked feline paws grounded flush at y = 0
+    const tuckTight = chonk > 0.65 ? 0.34 : 0.42;
+    backX = -rx * tuckTight + sideOffsetX * 0.5;
+    frontX = rx * tuckTight + sideOffsetX * 0.5;
+    backY = -pawH * 0.82;
+    frontY = -pawH * 0.82;
+    backTucked = true;
+    frontTucked = true;
   }
 
-  const hipX = -rx * 0.42 + sideOffsetX * 0.5;
-  const hipY = bodyCy + ry * 0.48;
-  const shoulderX = rx * 0.42 + sideOffsetX * 0.5;
-  const shoulderY = bodyCy + ry * 0.44;
+  // Active Paw / Claw Swipe overrides near front paw into a crisp forward slashing arc!
+  if (pose.isSwiping && !isFar) {
+    const p = pose.swipeProgress;
+    const slashArc = Math.sin(p * Math.PI);
+    const sweepReach = 12 + pose.swipePower * 4.8;
+    frontX = rx * 0.68 + slashArc * sweepReach;
+    frontY = bodyCy - ry * 0.22 + (p - 0.35) * 16;
+    frontRot = -0.95 + p * 1.45;
+    frontLifted = true;
+    frontTucked = false;
+    frontClawExtend = slashArc * clamp(pose.swipePower / 2.2, 0.35, 1);
+  }
 
-  const drawLimb = (
+  const hipX = -rx * (pose.isStretching ? 0.74 : 0.42) + sideOffsetX * 0.5;
+  const hipY = pose.isStretching ? bodyCy - ry * 0.2 : bodyCy + ry * 0.46;
+  const shoulderX = rx * (pose.isStretching ? 0.72 : 0.42) + sideOffsetX * 0.5;
+  const shoulderY = pose.isStretching ? -6.5 : bodyCy + ry * 0.42;
+
+  const drawArticulatedLimb = (
     anchorX: number,
     anchorY: number,
     px: number,
     py: number,
     rot: number,
-    showBeans: boolean,
+    isFront: boolean,
+    lifted: boolean,
+    tucked: boolean,
+    splayed: boolean,
+    clawExtend: number,
   ) => {
     ctx.save();
-    // Subtle articulated leg stem connecting torso to paw (skip when heavily loafed & tucked)
     const dist = Math.hypot(px - anchorX, py - anchorY);
-    if (dist > 4.5 && !pose.isAirTuck) {
+    if (dist > 4.2 && !pose.isAirTuck) {
+      // Natural curved knee/elbow joint rather than a stiff straight stick!
+      const midX = (anchorX + px) * 0.5 + (isFront ? -2.4 : -3.4);
+      const midY = (anchorY + py) * 0.5 + (isFront ? 1.5 : 1.2);
+
       ctx.strokeStyle = PALETTE.ink;
-      ctx.lineWidth = (isFar ? 6.2 : 6.8) - chonk * 0.8;
+      ctx.lineWidth = (isFar ? 6.0 : 6.7) - chonk * 0.75;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(anchorX, anchorY);
-      ctx.lineTo(px, py);
+      ctx.quadraticCurveTo(midX, midY, px - Math.cos(rot) * 1.8, py - Math.sin(rot) * 1.2);
       ctx.stroke();
 
       ctx.strokeStyle = legFill;
-      ctx.lineWidth = (isFar ? 3.4 : 3.9) - chonk * 0.5;
+      ctx.lineWidth = (isFar ? 3.3 : 3.85) - chonk * 0.45;
       ctx.beginPath();
       ctx.moveTo(anchorX, anchorY);
-      ctx.lineTo(px, py);
+      ctx.quadraticCurveTo(midX, midY, px - Math.cos(rot) * 1.8, py - Math.sin(rot) * 1.2);
       ctx.stroke();
     }
 
-    // Rounded paw mitten
-    ctx.translate(px, py);
-    ctx.rotate(rot);
-    ctx.fillStyle = pawFill;
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = isFar ? 1.65 : 1.9;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, pawW, pawH, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    if (showBeans) {
-      // Adorable #BEBBAD (PALETTE.taupe) paw pad beans on lifted jump paws!
-      ctx.fillStyle = PALETTE.taupe;
-      // Main metacarpal pad
-      ctx.beginPath();
-      ctx.ellipse(-0.4, 0.7, 1.5, 1.15, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Three tiny toe beans
-      ctx.beginPath();
-      ctx.arc(1.7, -1.0, 0.72, 0, Math.PI * 2);
-      ctx.arc(2.4, 0.25, 0.72, 0, Math.PI * 2);
-      ctx.arc(1.5, 1.45, 0.68, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (!isFar) {
-      // Crisp tiny toe-line notch on grounded/running near paws
-      ctx.strokeStyle = paletteRgba("ink", 0.55);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(pawW * 0.42, 0.2);
-      ctx.lineTo(pawW * 0.76, 0.8);
-      ctx.stroke();
-    }
-
+    drawFelinePaw(ctx, {
+      x: px,
+      y: py,
+      rot,
+      pawW,
+      pawH,
+      pawFill,
+      isFar,
+      lifted,
+      tucked,
+      splayed,
+      clawExtend,
+    });
     ctx.restore();
   };
 
-  drawLimb(hipX, hipY, backX, backY, backRot, showBackBeans);
-  drawLimb(shoulderX, shoulderY, frontX, frontY, frontRot, showFrontBeans);
+  drawArticulatedLimb(
+    hipX,
+    hipY,
+    backX,
+    backY,
+    backRot,
+    false,
+    backLifted,
+    backTucked,
+    false,
+    0,
+  );
+  drawArticulatedLimb(
+    shoulderX,
+    shoulderY,
+    frontX,
+    frontY,
+    frontRot,
+    true,
+    frontLifted,
+    frontTucked,
+    frontSplayed,
+    frontClawExtend,
+  );
 }
 
 function drawBodyCoatMarkings(
@@ -772,7 +1402,6 @@ function drawBodyCoatMarkings(
   chonk: number,
 ): void {
   if (coat === "van") {
-    // Pure cream fluffy coat with just a delicate warm mist upper shadow
     ctx.fillStyle = paletteRgba("mist", 0.42);
     ctx.beginPath();
     ctx.ellipse(-rx * 0.14, bodyCy - ry * 0.72, rx * 0.48, ry * 0.26, -0.1, 0, Math.PI * 2);
@@ -781,7 +1410,6 @@ function drawBodyCoatMarkings(
   }
 
   if (coat === "tabby") {
-    // Warm mist/taupe dorsal mantle + crisp ink mackerel stripes
     ctx.fillStyle = PALETTE.taupe;
     ctx.beginPath();
     ctx.ellipse(-rx * 0.08, bodyCy - ry * 0.44, rx * 0.9, ry * 0.54, 0, 0, Math.PI * 2);
@@ -798,7 +1426,6 @@ function drawBodyCoatMarkings(
       ctx.stroke();
     }
 
-    // Soft cream tummy crescent
     ctx.fillStyle = PALETTE.cream;
     ctx.beginPath();
     ctx.ellipse(rx * 0.08, bodyCy + ry * 0.84, rx * 0.74, ry * 0.36, 0, 0, Math.PI * 2);
@@ -807,7 +1434,6 @@ function drawBodyCoatMarkings(
   }
 
   if (coat === "calico-mono") {
-    // Warm mist base with artistic graphite, taupe & ink organic patches + cream belly
     ctx.fillStyle = PALETTE.cream;
     ctx.beginPath();
     ctx.ellipse(rx * 0.14, bodyCy + ry * 0.66, rx * 0.82, ry * 0.55, 0, 0, Math.PI * 2);
@@ -841,11 +1467,6 @@ function drawBodyCoatMarkings(
   ctx.fill();
 }
 
-/**
- * Clipped cel-shading inside the body silhouette:
- * - Warm underside crescent shadow along lower belly & hind leg
- * - Soft upper-spine cream rim highlight for Japanese Bauhaus ink volume
- */
 function drawBodyCelShading(
   ctx: CanvasRenderingContext2D,
   coat: CoatStyle,
@@ -854,7 +1475,6 @@ function drawBodyCelShading(
   bodyCy: number,
   chonk: number,
 ): void {
-  // Underside crescent cel-shadow (mist/taupe) along lower belly and hind haunch
   const shadowColor =
     coat === "calico-mono" || coat === "tabby"
       ? paletteRgba("taupe", 0.55)
@@ -865,13 +1485,11 @@ function drawBodyCelShading(
   ctx.ellipse(-rx * 0.18, bodyCy + ry * 0.88, rx * 0.92, ry * 0.42, -0.06, 0, Math.PI * 2);
   ctx.fill();
 
-  // Deeper subtle hind-leg shadow crescent
   ctx.fillStyle = paletteRgba("taupe", coat === "van" ? 0.34 : 0.42);
   ctx.beginPath();
   ctx.ellipse(-rx * 0.64, bodyCy + ry * 0.58, rx * 0.4, ry * 0.46, -0.22, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle top-back rim light for crisp illustrated contrast (especially over dark tuxedo saddle)
   ctx.strokeStyle = paletteRgba("cream", coat === "tuxedo" ? 0.26 : 0.45);
   ctx.lineWidth = 1.6 + chonk * 0.4;
   ctx.lineCap = "round";
@@ -880,17 +1498,13 @@ function drawBodyCelShading(
   ctx.stroke();
 }
 
-/**
- * Hand-inked chest fluff tuft on the front contour of the body.
- */
 function drawChestFurTuft(
   ctx: CanvasRenderingContext2D,
   coat: CoatStyle,
-  rx: number,
-  ry: number,
-  bodyCy: number,
-  chonk: number,
+  pose: CatPoseMetrics,
 ): void {
+  if (pose.isSleeping || pose.isStretching) return;
+  const { rx, ry, bodyCy, chonk } = pose;
   const tuftX = rx * (0.94 + chonk * 0.04);
   const tuftY = bodyCy + ry * (0.14 + chonk * 0.14);
   const fill = coat === "tabby" ? PALETTE.mist : PALETTE.cream;
@@ -911,11 +1525,6 @@ function drawChestFurTuft(
   ctx.restore();
 }
 
-/**
- * Distinct Character Accessories:
- * - Mino (p1): Crisp ink collar (#111111) with a tiny cream-and-ink round bell tag that bobs with movement!
- * - Sora (p2): Warm taupe/graphite fluttering neck scarf with 2 short trailing ribbon tails waving behind velocity!
- */
 function drawCharacterAccessory(
   ctx: CanvasRenderingContext2D,
   cat: CatEntity,
@@ -945,7 +1554,6 @@ function drawCharacterAccessory(
     ctx.quadraticCurveTo(collarCtrlX, collarCtrlY, collarEndX, collarEndY);
     ctx.stroke();
 
-    // Subtle cream highlight thread along upper collar edge
     ctx.strokeStyle = paletteRgba("cream", 0.38);
     ctx.lineWidth = 0.8;
     ctx.beginPath();
@@ -953,14 +1561,12 @@ function drawCharacterAccessory(
     ctx.quadraticCurveTo(collarCtrlX, collarCtrlY - 0.9, collarEndX - 1.5, collarEndY - 0.5);
     ctx.stroke();
 
-    // Dynamic bell swing & bob reacting to speed + stride
     const speedSwing = clamp(-Math.abs(vx) / 260, -1, 0) * 3.4;
     const gallopBob = pose.isRun ? Math.sin(gallopPhase * 2) * 1.4 : Math.sin(worldTime * 3.2) * 0.45;
     const bellX = neckX + headR * 0.34 + speedSwing * 0.55;
     const bellY = neckY + headR * 0.36 + gallopBob + clamp(vy / 900, -1.2, 1.2);
     const bellR = 3.25;
 
-    // Tiny ring connector
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -968,7 +1574,6 @@ function drawCharacterAccessory(
     ctx.lineTo(bellX, bellY - bellR + 0.5);
     ctx.stroke();
 
-    // Cream bell sphere with crisp ink outline
     ctx.fillStyle = PALETTE.cream;
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 1.5;
@@ -977,7 +1582,6 @@ function drawCharacterAccessory(
     ctx.fill();
     ctx.stroke();
 
-    // Classic bell horizontal slit + keyhole dot
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -1006,7 +1610,6 @@ function drawCharacterAccessory(
   const tailLen1 = 11.5 + speedNorm * 7.5;
   const tailLen2 = 8.8 + speedNorm * 5.8;
 
-  // Back ribbon tail (graphite)
   ctx.fillStyle = PALETTE.graphite;
   ctx.strokeStyle = PALETTE.ink;
   ctx.lineWidth = 1.45;
@@ -1030,7 +1633,6 @@ function drawCharacterAccessory(
   ctx.fill();
   ctx.stroke();
 
-  // Front fluttering ribbon tail (warm taupe)
   ctx.fillStyle = PALETTE.taupe;
   ctx.beginPath();
   ctx.moveTo(knotX, knotY - 1.8);
@@ -1051,7 +1653,6 @@ function drawCharacterAccessory(
   ctx.fill();
   ctx.stroke();
 
-  // Snug neck scarf wrap band
   const wrapStartX = neckX - headR * 0.56;
   const wrapStartY = neckY - headR * 0.14;
   const wrapEndX = neckX + headR * 0.66;
@@ -1074,7 +1675,6 @@ function drawCharacterAccessory(
   ctx.quadraticCurveTo(wrapCtrlX, wrapCtrlY, wrapEndX, wrapEndY);
   ctx.stroke();
 
-  // Minimalist graphite accent stripe on scarf wrap
   ctx.strokeStyle = PALETTE.graphite;
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -1082,7 +1682,6 @@ function drawCharacterAccessory(
   ctx.lineTo(neckX + headR * 0.18, neckY + headR * 0.3);
   ctx.stroke();
 
-  // Neat scarf knot dot
   ctx.fillStyle = PALETTE.graphite;
   ctx.strokeStyle = PALETTE.ink;
   ctx.lineWidth = 1.4;
@@ -1101,13 +1700,15 @@ function drawCatEar(
   angle: number,
   color: string,
   headR: number,
+  flattenY = 1,
 ): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
+  ctx.scale(1, clamp(flattenY, 0.62, 1.05));
 
   const ew = headR * 0.48;
-  const eh = headR * 0.72;
+  const eh = headR * 0.74;
 
   ctx.fillStyle = color;
   ctx.strokeStyle = PALETTE.ink;
@@ -1148,7 +1749,6 @@ function drawHeadCoatMarkings(
   headR: number,
 ): void {
   if (coat === "van") {
-    // Signature ink/graphite ear-crown twin patches
     ctx.fillStyle = PALETTE.graphite;
     ctx.beginPath();
     ctx.ellipse(-headR * 0.36, -headR * 0.72, headR * 0.48, headR * 0.42, -0.2, 0, Math.PI * 2);
@@ -1158,7 +1758,6 @@ function drawHeadCoatMarkings(
   }
 
   if (coat === "tabby") {
-    // Soft taupe crown + iconic crisp ink forehead "M" mark
     ctx.fillStyle = PALETTE.taupe;
     ctx.beginPath();
     ctx.ellipse(0, -headR * 0.68, headR * 0.96, headR * 0.5, 0, 0, Math.PI * 2);
@@ -1179,7 +1778,6 @@ function drawHeadCoatMarkings(
   }
 
   if (coat === "calico-mono") {
-    // Asymmetric Japanese monochrome calico forehead patches
     ctx.fillStyle = PALETTE.graphite;
     ctx.beginPath();
     ctx.ellipse(-headR * 0.34, -headR * 0.45, headR * 0.7, headR * 0.62, -0.25, 0, Math.PI * 2);
@@ -1207,9 +1805,6 @@ function drawHeadCoatMarkings(
   ctx.fill();
 }
 
-/**
- * Tiny comical monochrome sweat drop pulsing near the temple when heavy & running/jumping/falling!
- */
 function drawHeavySweatDrop(
   ctx: CanvasRenderingContext2D,
   headR: number,
@@ -1236,7 +1831,6 @@ function drawHeavySweatDrop(
   ctx.fill();
   ctx.stroke();
 
-  // Tiny glint inside sweat drop
   ctx.fillStyle = PALETTE.taupe;
   ctx.beginPath();
   ctx.arc(0.7, 0.4, 0.7, 0, Math.PI * 2);
@@ -1245,38 +1839,223 @@ function drawHeavySweatDrop(
   ctx.restore();
 }
 
+/**
+ * Sound-ripple arcs radiating from the cat's mouth during meow!
+ */
+function drawMeowMouthRipples(
+  ctx: CanvasRenderingContext2D,
+  headR: number,
+  meowTimer: number,
+  worldTime: number,
+): void {
+  const norm = clamp(meowTimer / 1.15, 0, 1);
+  const pulse = fract(worldTime * 3.4);
+  const mouthX = headR * 0.96;
+  const mouthY = headR * 0.32;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let i = 0; i < 2; i++) {
+    const p = fract(pulse + i * 0.5);
+    const radius = 4.5 + p * 9.5;
+    const alpha = (1 - p) * Math.min(1, norm * 1.5) * 0.78;
+    ctx.strokeStyle = paletteRgba(i === 0 ? "ink" : "slate", alpha);
+    ctx.lineWidth = 1.35 - p * 0.45;
+    ctx.beginPath();
+    ctx.arc(mouthX, mouthY, radius, -0.48, 0.48);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Curved Bauhaus monochrome claw slash arcs scaled dynamically by cat.swipePower:
+ * - Tabby / Tekir (>= 2.5): bold wide triple parallel crescent claw slash arcs + sparks
+ * - Calico / Tuxedo (1.2..2.4): crisp medium triple crescent arcs
+ * - Van (~1.0): delicate dainty paw-tap arc + cute twinkle glint
+ */
+function drawSwipeSlashArcs(ctx: CanvasRenderingContext2D, pose: CatPoseMetrics): void {
+  const p = pose.swipeProgress;
+  const vis = Math.sin(clamp(p, 0, 1) * Math.PI);
+  if (vis <= 0.02) return;
+
+  const power = pose.swipePower;
+  const isPowerSlash = power >= 2.5;
+  const isDelicateVan = power <= 1.15;
+  const powerNorm = clamp((power - 1.0) / 2.0, 0, 1);
+
+  const cx = pose.rx * 0.76 + p * (8 + powerNorm * 10);
+  const cy = pose.bodyCy + pose.ry * 0.02;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  if (isDelicateVan) {
+    // Dainty aristocratic Van paw-tap arc + subtle twin companions & tiny twinkle
+    const baseR = 14 + p * 4;
+    const startA = -0.82 + p * 0.16;
+    const endA = 0.56 + p * 0.18;
+
+    ctx.strokeStyle = paletteRgba("graphite", vis * 0.85);
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    ctx.arc(cx, cy, baseR, startA, endA);
+    ctx.stroke();
+
+    ctx.strokeStyle = paletteRgba("slate", vis * 0.55);
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.arc(cx - 2.5, cy - 1.2, baseR - 3.4, startA + 0.14, endA - 0.14);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx + 2.2, cy + 1.2, baseR + 2.8, startA + 0.22, endA - 0.2);
+    ctx.stroke();
+
+    // Tiny monochrome 4-point tap twinkle
+    const sx = cx + Math.cos(0.1) * (baseR + 4.5);
+    const sy = cy + Math.sin(0.1) * (baseR + 4.5);
+    const sr = 3.2 * vis;
+    ctx.fillStyle = paletteRgba("ink", vis * 0.8);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - sr);
+    ctx.lineTo(sx + sr * 0.28, sy - sr * 0.28);
+    ctx.lineTo(sx + sr, sy);
+    ctx.lineTo(sx + sr * 0.28, sy + sr * 0.28);
+    ctx.lineTo(sx, sy + sr);
+    ctx.lineTo(sx - sr * 0.28, sy + sr * 0.28);
+    ctx.lineTo(sx - sr, sy);
+    ctx.lineTo(sx - sr * 0.28, sy - sr * 0.28);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+    return;
+  }
+
+  // 3 crisp parallel crescent claw arcs!
+  const baseRadius = 18 + powerNorm * 14 + p * (4 + powerNorm * 5);
+  const arcSpanStart = -(0.96 + powerNorm * 0.26) + p * 0.18;
+  const arcSpanEnd = 0.68 + powerNorm * 0.26 + p * 0.18;
+  const spacing = 4.2 + powerNorm * 2.4;
+
+  const offsets = [-1, 0, 1];
+  for (let i = 0; i < offsets.length; i++) {
+    const off = offsets[i];
+    const r = baseRadius + off * spacing;
+    const isCenter = off === 0;
+    const inset = isCenter ? 0 : 0.12;
+    const a0 = arcSpanStart + inset;
+    const a1 = arcSpanEnd - inset * 0.8;
+    const strokeW = (isCenter ? 2.4 : 1.75) + powerNorm * (isCenter ? 1.7 : 1.15);
+
+    // Bold ink outer claw arc
+    ctx.strokeStyle = paletteRgba(isCenter || isPowerSlash ? "ink" : "graphite", vis * (isCenter ? 0.96 : 0.82));
+    ctx.lineWidth = strokeW;
+    ctx.beginPath();
+    ctx.arc(cx, cy + off * 1.4, r, a0, a1);
+    ctx.stroke();
+
+    // Crisp cream inner gleam edge on Tabby/Tekir bold slashes
+    if (isPowerSlash) {
+      ctx.strokeStyle = paletteRgba("cream", vis * (isCenter ? 0.86 : 0.62));
+      ctx.lineWidth = Math.max(0.9, strokeW * 0.34);
+      ctx.beginPath();
+      ctx.arc(cx - 1.2, cy + off * 1.4, Math.max(2, r - strokeW * 0.45), a0 + 0.08, a1 - 0.08);
+      ctx.stroke();
+    }
+  }
+
+  // Extra kinetic slash flicks for powerhouse Tabby/Tekir
+  if (isPowerSlash) {
+    ctx.strokeStyle = paletteRgba("ink", vis * 0.85);
+    ctx.lineWidth = 1.65;
+    for (let i = 0; i < 2; i++) {
+      const ang = -0.35 + i * 0.72;
+      const r0 = baseRadius + spacing + 3;
+      const r1 = r0 + 8.5 * vis;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0);
+      ctx.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
 function drawCatHead(
   ctx: CanvasRenderingContext2D,
-  cat: CatEntity,
+  coatStyle: CoatStyle,
+  animTimeRaw: number,
   pose: CatPoseMetrics,
   worldTime: number,
 ): void {
-  const { headX, headY, headR, chonk, tier, phaseOffset, isIdle, isRun, isSlam, isHappy, tuck } = pose;
-  const animTime = safeNum(cat.animTime, 0);
+  const {
+    headX,
+    headY,
+    headR,
+    headTilt,
+    chonk,
+    tier,
+    phaseOffset,
+    isIdle,
+    isRun,
+    isSlam,
+    isHappy,
+    isSleeping,
+    isGrooming,
+    isStretching,
+    isPetted,
+    isMeowing,
+    meowTimer,
+    earBackAngle,
+    earFlattenY,
+  } = pose;
+  const animTime = safeNum(animTimeRaw, 0);
   const isHeavyExertion = tier === "heavy" && (isRun || pose.isJump || pose.isFall);
   const isHeavyAirSurprised = tier === "heavy" && (pose.isJump || pose.isFall) && !isHappy;
 
   ctx.save();
   ctx.translate(headX, headY);
+  ctx.rotate(headTilt);
 
-  // Subtle periodic ear twitch when idle; flattened back when slamming
+  // Periodic ear twitch when idle/sitting; smooth aerodynamic sweep-back when running/slamming/swiping
   const earCycle = (animTime + phaseOffset * 1.3) % 4.5;
   const earFlick =
-    isIdle && earCycle < 0.22 ? Math.sin((earCycle / 0.22) * Math.PI) * 0.28 : 0;
-  const earSweep = isSlam ? -0.34 : isRun ? -0.14 : -tuck * 0.12;
+    (isIdle || pose.isSitting) && !isSleeping && earCycle < 0.22
+      ? Math.sin((earCycle / 0.22) * Math.PI) * 0.28
+      : 0;
 
-  const leftEarColor = cat.coatStyle === "tuxedo" ? PALETTE.ink : PALETTE.graphite;
-  const rightEarColor = cat.coatStyle === "calico-mono" ? PALETTE.taupe : leftEarColor;
+  const leftEarColor = coatStyle === "tuxedo" ? PALETTE.ink : PALETTE.graphite;
+  const rightEarColor = coatStyle === "calico-mono" ? PALETTE.taupe : leftEarColor;
 
-  // Back ear & front ear
-  drawCatEar(ctx, -headR * 0.52, -headR * 0.62, -0.22 + earSweep, leftEarColor, headR);
-  drawCatEar(ctx, headR * 0.42, -headR * 0.64, 0.18 + earSweep + earFlick, rightEarColor, headR);
+  // Back ear & front ear with dynamic earBackAngle sweep-back!
+  drawCatEar(
+    ctx,
+    -headR * 0.52,
+    -headR * 0.62,
+    -0.22 + earBackAngle,
+    leftEarColor,
+    headR,
+    earFlattenY,
+  );
+  drawCatEar(
+    ctx,
+    headR * 0.42,
+    -headR * 0.64,
+    0.18 + earBackAngle * 0.92 + earFlick,
+    rightEarColor,
+    headR,
+    earFlattenY,
+  );
 
   // Sculpted head base with plump cheeks when normal/heavy
   const cheekSwell = chonk * 2.3;
   const headRx = headR + cheekSwell * 0.58;
   const headRy = headR * (0.95 - chonk * 0.04);
-  const headBase = getCoatBaseColor(cat.coatStyle);
+  const headBase = getCoatBaseColor(coatStyle);
 
   ctx.fillStyle = headBase;
   ctx.beginPath();
@@ -1288,10 +2067,9 @@ function drawCatHead(
   ctx.beginPath();
   ctx.ellipse(0, 0.5, Math.max(1, headRx - 0.8), Math.max(1, headRy - 0.8), 0, 0, Math.PI * 2);
   ctx.clip();
-  drawHeadCoatMarkings(ctx, cat.coatStyle, headR);
+  drawHeadCoatMarkings(ctx, coatStyle, headR);
 
-  // Soft lower-chin cel-shadow
-  ctx.fillStyle = paletteRgba(cat.coatStyle === "tabby" ? "taupe" : "mist", 0.62);
+  ctx.fillStyle = paletteRgba(coatStyle === "tabby" ? "taupe" : "mist", 0.62);
   ctx.beginPath();
   ctx.ellipse(-headR * 0.1, headR * 0.86, headRx * 0.92, headRy * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -1319,8 +2097,9 @@ function drawCatHead(
   // Expressive Illustrated Eyes
   const blinkCycle = (animTime + phaseOffset) % 3.85;
   const isBlinking =
-    isIdle &&
+    (isIdle || pose.isSitting) &&
     !isHappy &&
+    !isSleeping &&
     (blinkCycle > 3.68 ||
       (Math.floor((animTime + phaseOffset) / 3.85) % 3 === 1 &&
         blinkCycle > 3.42 &&
@@ -1330,8 +2109,19 @@ function drawCatHead(
   const leftEyeX = headR * 0.3;
   const rightEyeX = headR * 0.74;
 
-  if (isHappy) {
-    // Delighted happy '^ ^' curved smiling eyes right after eating kibble/can!
+  if (isSleeping) {
+    // Cozy sleeping closed 'u u' eyelids
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.85;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(leftEyeX, eyeY + 0.2, 2.55, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(rightEyeX, eyeY + 0.2, 2.25, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.stroke();
+  } else if (isHappy || isStretching || isGrooming) {
+    // Blissful '^ ^' curved smiling eyes (after eating, petted, stretching, grooming, co-op nuzzle!)
     ctx.strokeStyle = PALETTE.ink;
     ctx.lineWidth = 2.0;
     ctx.lineCap = "round";
@@ -1394,28 +2184,25 @@ function drawCatHead(
     ctx.arc(rightEyeX + 0.72, eyeY - 0.6, 0.48, 0, Math.PI * 2);
     ctx.fill();
   } else {
-    // Larger charismatic ink eyes with crisp #F6F4EE specular catchlight dots + subtle lower eyelid curve
-    const eyeR = pose.isJump ? 2.65 : 2.45;
+    // Charismatic ink eyes with crisp #F6F4EE specular catchlight dots
+    const eyeR = pose.isJump || pose.isTailChasing ? 2.68 : 2.45;
     ctx.fillStyle = PALETTE.ink;
     ctx.beginPath();
     ctx.arc(leftEyeX, eyeY, eyeR, 0, Math.PI * 2);
     ctx.arc(rightEyeX, eyeY, eyeR * 0.88, 0, Math.PI * 2);
     ctx.fill();
 
-    // Primary crisp #F6F4EE specular catchlight
     ctx.fillStyle = PALETTE.cream;
     ctx.beginPath();
     ctx.arc(leftEyeX + 0.78, eyeY - 0.82, 0.88, 0, Math.PI * 2);
     ctx.arc(rightEyeX + 0.65, eyeY - 0.76, 0.76, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tiny secondary lower-left sparkle dot
     ctx.beginPath();
     ctx.arc(leftEyeX - 0.75, eyeY + 0.82, 0.42, 0, Math.PI * 2);
     ctx.arc(rightEyeX - 0.62, eyeY + 0.75, 0.36, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle lower eyelid curve
     ctx.strokeStyle = paletteRgba("ink", 0.35);
     ctx.lineWidth = 0.9;
     ctx.beginPath();
@@ -1423,7 +2210,7 @@ function drawCatHead(
     ctx.stroke();
   }
 
-  // Cute tiny inverted-triangle nose + expressive 'w' / happy open-w snout
+  // Cute tiny inverted-triangle nose + expressive snout
   const snoutX = headR * 0.54;
   const snoutY = headR * 0.36;
   ctx.fillStyle = PALETTE.ink;
@@ -1439,8 +2226,20 @@ function drawCatHead(
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  if (isHappy) {
-    // Happy open-w (ω) delighted smile!
+  if (isMeowing && meowTimer > 0.62) {
+    // Expressive open calling meow mouth!
+    ctx.fillStyle = PALETTE.graphite;
+    ctx.beginPath();
+    ctx.ellipse(snoutX, snoutY + 1.65, 1.9, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.taupe;
+    ctx.beginPath();
+    ctx.ellipse(snoutX, snoutY + 2.55, 1.15, 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (isHappy || isPetted) {
+    // Blissful open-w (ω) delighted smile!
     ctx.fillStyle = PALETTE.taupe;
     ctx.beginPath();
     ctx.moveTo(snoutX - 2.4, snoutY + 0.3);
@@ -1453,8 +2252,14 @@ function drawCatHead(
     ctx.quadraticCurveTo(snoutX - 1.25, snoutY + 2.2, snoutX, snoutY + 0.65);
     ctx.quadraticCurveTo(snoutX + 1.25, snoutY + 2.2, snoutX + 2.6, snoutY + 0.2);
     ctx.stroke();
+  } else if (isGrooming) {
+    // Tiny cute monochrome taupe tongue-lick peek!
+    ctx.fillStyle = PALETTE.taupe;
+    ctx.beginPath();
+    ctx.ellipse(snoutX + 0.6, snoutY + 2.1, 1.45, 1.8, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
   } else if (isHeavyAirSurprised) {
-    // Tiny cute surprised 'o' mouth
     ctx.fillStyle = PALETTE.taupe;
     ctx.beginPath();
     ctx.ellipse(snoutX, snoutY + 1.6, 1.5, 1.85, 0, 0, Math.PI * 2);
@@ -1470,8 +2275,8 @@ function drawCatHead(
   }
 
   // Plump heavy cheek puffs / happy blush oval
-  if (tier === "heavy" || chonk > 0.5 || isHappy) {
-    const puffAlpha = isHappy ? 0.85 : tier === "heavy" ? 0.9 : (chonk - 0.5) * 1.8;
+  if (tier === "heavy" || chonk > 0.5 || isHappy || isPetted) {
+    const puffAlpha = isHappy || isPetted ? 0.85 : tier === "heavy" ? 0.9 : (chonk - 0.5) * 1.8;
     const puffR = 2.1 + chonk * 1.45;
     ctx.fillStyle = paletteRgba("taupe", clamp(puffAlpha, 0, 0.95));
     ctx.beginPath();
@@ -1487,31 +2292,310 @@ function drawCatHead(
     }
   }
 
-  // Delicate crisp hairline whiskers (3 strokes on near cheek, 2 on far front edge)
+  // Delicate crisp hairline whiskers
   ctx.strokeStyle = paletteRgba("ink", 0.72);
   ctx.lineWidth = 1;
   ctx.lineCap = "round";
   ctx.beginPath();
-  // Near cheek (3 whiskers)
   ctx.moveTo(headR * 0.02, snoutY - 1.1);
   ctx.lineTo(-headR * 0.44, snoutY - 2.6);
   ctx.moveTo(headR * 0.0, snoutY + 0.4);
   ctx.lineTo(-headR * 0.48, snoutY + 0.5);
   ctx.moveTo(headR * 0.02, snoutY + 1.8);
   ctx.lineTo(-headR * 0.4, snoutY + 3.2);
-  // Far front cheek (2 whiskers)
   ctx.moveTo(headR * 0.96, snoutY - 0.6);
   ctx.lineTo(headR * 1.32, snoutY - 1.8);
   ctx.moveTo(headR * 0.94, snoutY + 1.4);
   ctx.lineTo(headR * 1.28, snoutY + 2.5);
   ctx.stroke();
 
-  // Comical monochrome pulsing sweat drop when heavy & running/jumping/falling!
+  // Curious sniff marks when pacing
+  if (pose.isPacing) {
+    const sniffAlpha = 0.42 + Math.sin(pose.behaviorTime * 7) * 0.25;
+    ctx.strokeStyle = paletteRgba("slate", clamp(sniffAlpha, 0.15, 0.75));
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.arc(snoutX + 7.5, snoutY + 1.2, 2.2, -0.7, 0.7);
+    ctx.stroke();
+  }
+
+  // Sound-ripple arcs near mouth while meowing
+  if (isMeowing) {
+    drawMeowMouthRipples(ctx, headR, meowTimer, worldTime);
+  }
+
+  // Comical monochrome pulsing sweat drop when heavy & exerting
   if (isHeavyExertion) {
     drawHeavySweatDrop(ctx, headR, worldTime);
   }
 
   ctx.restore();
+}
+
+function drawMonochromeHeart(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  alpha: number,
+): void {
+  const a = clamp(alpha, 0, 1);
+  if (a <= 0.02) return;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = paletteRgba("ink", a * 0.92);
+  ctx.strokeStyle = paletteRgba("cream", a * 0.92);
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.42);
+  ctx.bezierCurveTo(-size * 0.95, -size * 0.12, -size * 0.62, -size * 0.95, 0, -size * 0.32);
+  ctx.bezierCurveTo(size * 0.62, -size * 0.95, size * 0.95, -size * 0.12, 0, size * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPurrWaves(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  worldTime: number,
+  alpha: number,
+): void {
+  const a = clamp(alpha, 0, 1);
+  if (a <= 0.02) return;
+
+  ctx.save();
+  ctx.strokeStyle = paletteRgba("graphite", a * 0.78);
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = "round";
+  for (const dir of [-1, 1]) {
+    const phase = Math.sin(worldTime * 7.5 + dir) * 1.4;
+    const bx = cx + dir * 22;
+    const by = cy + phase;
+    ctx.beginPath();
+    ctx.moveTo(bx - 4, by);
+    ctx.quadraticCurveTo(bx - 1.5, by - 3.2, bx, by);
+    ctx.quadraticCurveTo(bx + 1.5, by + 3.2, bx + 4, by);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * World-aligned floating speech tag (never mirrored when facing left!).
+ */
+function drawMeowSpeechTag(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  anchorX: number,
+  anchorY: number,
+  meowTimer: number,
+): void {
+  const safeTimer = Math.max(0, safeNum(meowTimer, 0));
+  if (safeTimer <= 0) return;
+
+  const progress = clamp(1 - safeTimer / 1.15, 0, 1);
+  const fadeIn = clamp(progress / 0.14, 0, 1);
+  const fadeOut = clamp(safeTimer / 0.28, 0, 1);
+  const alpha = Math.min(fadeIn, fadeOut);
+  if (alpha <= 0.02) return;
+
+  const label = (text || "miyav!").trim() || "miyav!";
+  const floatY = anchorY - progress * 11;
+
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.font = "700 10.5px Inter, system-ui, sans-serif";
+  const measured =
+    typeof ctx.measureText === "function" ? ctx.measureText(label).width : label.length * 6.2;
+  const textW = Number.isFinite(measured) ? measured : label.length * 6.2;
+  const pillW = Math.max(38, textW + 14);
+  const pillH = 19;
+  const px = anchorX - pillW * 0.5;
+  const py = floatY - pillH;
+
+  // Soft ink offset shadow
+  ctx.fillStyle = paletteRgba("ink", 0.14);
+  ctx.beginPath();
+  roundedRectPath(ctx, px + 1, py + 1.5, pillW, pillH, 9.5);
+  ctx.fill();
+
+  // Warm cream pill with crisp ink outline
+  ctx.fillStyle = PALETTE.cream;
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.55;
+  ctx.beginPath();
+  roundedRectPath(ctx, px, py, pillW, pillH, 9.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Tiny downward speech tail pointer
+  ctx.fillStyle = PALETTE.cream;
+  ctx.beginPath();
+  ctx.moveTo(anchorX - 3.5, py + pillH - 1);
+  ctx.lineTo(anchorX, py + pillH + 3.8);
+  ctx.lineTo(anchorX + 3.5, py + pillH - 1);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(anchorX - 3.5, py + pillH - 0.5);
+  ctx.lineTo(anchorX, py + pillH + 3.8);
+  ctx.lineTo(anchorX + 3.5, py + pillH - 0.5);
+  ctx.stroke();
+
+  // Speech text
+  ctx.fillStyle = PALETTE.ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, anchorX, py + pillH * 0.5 + 0.5);
+
+  ctx.restore();
+}
+
+/**
+ * Floating monochrome marks for sleep ('z Z z'), co-op affection, petting hearts, and +1 CAN heal halo!
+ */
+function drawWorldAlignedMoodOverlays(
+  ctx: CanvasRenderingContext2D,
+  cat: CatEntity,
+  dims: { width: number; height: number },
+  pose: CatPoseMetrics,
+  facing: 1 | -1,
+  worldTime: number,
+): void {
+  const topY = -dims.height * HERO_SCALE - 6 - pose.gallopHop * HERO_SCALE;
+  const headWorldX = facing * pose.headX * HERO_SCALE;
+  const headWorldY = pose.headY * HERO_SCALE - pose.gallopHop * HERO_SCALE;
+
+  // 1. Sleeping minimalist monochrome "z Z z" letters floating upward
+  if (pose.isSleeping) {
+    const letters = ["z", "Z", "z"];
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < letters.length; i++) {
+      const p = fract(worldTime * 0.42 + i * 0.33);
+      const zx = headWorldX + facing * (8 + p * 14) + Math.sin(worldTime * 2.2 + i * 1.9) * 3.5;
+      const zy = headWorldY - 10 - p * 28;
+      const alpha = Math.sin(p * Math.PI) * 0.88;
+      const fontSize = i === 1 ? 12 : 9.5;
+      ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
+      ctx.fillStyle = paletteRgba(i === 1 ? "ink" : "graphite", alpha);
+      ctx.fillText(letters[i], zx, zy);
+    }
+    ctx.restore();
+  }
+
+  // 2. Co-op affectionate boop / groom: warm monochrome heart + purr wave marks (~)
+  if (pose.isCoopBoop || pose.isCoopGroom) {
+    const p = fract(worldTime * 0.72);
+    const heartY = topY - 8 - p * 16;
+    const heartX = headWorldX * 0.5 + Math.sin(worldTime * 3.5) * 3;
+    drawMonochromeHeart(ctx, heartX, heartY, 5.6, Math.sin(p * Math.PI));
+    drawPurrWaves(ctx, headWorldX * 0.4, headWorldY - 6, worldTime, 0.8);
+  }
+
+  // 3. Petted blissful heart + gentle purr waves
+  if (pose.isPetted) {
+    const petNorm = clamp(safeNum(cat.pettedTimer, 0) / 1.2, 0, 1);
+    const p = fract(worldTime * 1.15);
+    const heartX = headWorldX * 0.35 + Math.sin(worldTime * 5) * 4.5;
+    const heartY = topY - 10 - p * 20;
+    drawMonochromeHeart(
+      ctx,
+      heartX,
+      heartY,
+      6.2,
+      Math.sin(p * Math.PI) * Math.min(1, petNorm * 2.2),
+    );
+    drawPurrWaves(ctx, headWorldX * 0.45, headWorldY - 2, worldTime, Math.min(1, petNorm * 2));
+  }
+
+  // 4. Heal flash (+1 CAN + crisp monochrome sparkle halo ring!)
+  const healTimer = Math.max(0, safeNum(cat.healFlashTimer, 0));
+  if (healTimer > 0) {
+    const p = clamp(1 - healTimer / 1.4, 0, 1);
+    const alpha = Math.sin(clamp(p, 0, 1) * Math.PI);
+    const centerY = -dims.height * HERO_SCALE * 0.52;
+    const haloR = dims.width * HERO_SCALE * (0.48 + p * 0.42);
+
+    ctx.save();
+    // Expanding monochrome sparkle halo ring
+    ctx.strokeStyle = paletteRgba("ink", alpha * 0.78);
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, centerY, haloR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = paletteRgba("cream", alpha * 0.88);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, centerY, Math.max(2, haloR - 3), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 crisp 4-point monochrome diamond sparkles
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + p * 1.4;
+      const sx = Math.cos(ang) * (haloR + 3);
+      const sy = centerY + Math.sin(ang) * (haloR + 3);
+      const sr = 4.2 * alpha;
+      ctx.fillStyle = paletteRgba(i % 2 === 0 ? "ink" : "cream", alpha);
+      ctx.strokeStyle = paletteRgba("ink", alpha * 0.85);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - sr);
+      ctx.lineTo(sx + sr * 0.32, sy - sr * 0.32);
+      ctx.lineTo(sx + sr, sy);
+      ctx.lineTo(sx + sr * 0.32, sy + sr * 0.32);
+      ctx.lineTo(sx, sy + sr);
+      ctx.lineTo(sx - sr * 0.32, sy + sr * 0.32);
+      ctx.lineTo(sx - sr, sy);
+      ctx.lineTo(sx - sr * 0.32, sy - sr * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Crisp ascending "+1 CAN" badge
+    const badgeY = topY - 12 - p * 22;
+    const badgeW = 54;
+    const badgeH = 18;
+    ctx.globalAlpha *= clamp(alpha * 1.35, 0, 1);
+    ctx.fillStyle = PALETTE.cream;
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    roundedRectPath(ctx, -badgeW * 0.5, badgeY - badgeH * 0.5, badgeW, badgeH, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = "800 10px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("+1 CAN", 0, badgeY + 0.5);
+    ctx.restore();
+  }
+
+  // 5. Floating meow speech tag
+  if (pose.isMeowing) {
+    drawMeowSpeechTag(
+      ctx,
+      cat.meowText || "miyav!",
+      headWorldX + facing * 8,
+      topY - 6,
+      pose.meowTimer,
+    );
+  }
 }
 
 export function drawHeroCat(
@@ -1522,18 +2606,26 @@ export function drawHeroCat(
   const time = safeNum(options.time, 0);
   const justAteTimer = safeNum(options.justAteTimer ?? 0, 0);
   const dims = getCatDimensions(cat.weight);
-  const pose = computePoseMetrics(cat, dims, justAteTimer);
+  const pose = computePoseMetrics(cat, dims, justAteTimer, time, false);
   const x = safeNum(cat.x, 0);
   const y = safeNum(cat.y, 0);
   const squashX = clamp(safeNum(cat.squashX, 1), 0.5, 1.6);
   const squashY = clamp(safeNum(cat.squashY, 1), 0.5, 1.6);
-  const facing = cat.facing === -1 ? -1 : 1;
+  const facing: 1 | -1 = cat.facing === -1 ? -1 : 1;
 
   ctx.save();
   ctx.translate(x, y);
 
   // 1. Weight-scaled soft ground shadow anchored right at feet (y = 0)
-  drawGroundShadow(ctx, cat, dims, pose.chonk);
+  drawGroundShadow(
+    ctx,
+    cat.grounded,
+    cat.vy,
+    dims,
+    pose.chonk,
+    HERO_SCALE,
+    pose.isStretching ? 1.24 : pose.isSleeping ? 1.12 : 1,
+  );
 
   // 2. Bauhaus motion lines (behind cat)
   drawCatMotionLines(ctx, cat, dims, pose.chonk);
@@ -1545,6 +2637,18 @@ export function drawHeroCat(
 
   // 4. Hero-scaled local character transform anchored cleanly at feet (y = 0)
   ctx.save();
+
+  // Subtle translucent invulnerability blink feedback without breaking ink aesthetic
+  const invulnTimer = Math.max(0, safeNum(cat.invulnTimer, 0));
+  if (invulnTimer > 0) {
+    const blinkAlpha = 0.66 + Math.sin(time * 26) * 0.28;
+    ctx.globalAlpha *= clamp(blinkAlpha, 0.36, 0.96);
+  }
+
+  // Gentle purr micro-vibration when petted
+  const purrDx = pose.isPetted ? Math.sin(time * 44) * 0.48 : 0;
+  const purrDy = pose.isPetted ? Math.cos(time * 38) * 0.32 : 0;
+
   const tilt = pose.isJump
     ? -0.11
     : pose.isSlam
@@ -1553,23 +2657,23 @@ export function drawHeroCat(
         ? 0.06
         : pose.isRun
           ? 0.045 + pose.stride * 0.03
-          : 0;
+          : pose.bodyPitch;
 
-  ctx.translate(0, -pose.gallopHop * HERO_SCALE);
+  ctx.translate(purrDx, -pose.gallopHop * HERO_SCALE + purrDy);
   ctx.scale(facing * HERO_SCALE * squashX, HERO_SCALE * squashY);
   ctx.rotate(tilt);
 
   // 5. Lush multi-segment tapered tail (behind body)
-  drawCatTail(ctx, cat, pose);
+  drawCatTail(ctx, cat.coatStyle, cat.vx, cat.vy, cat.animTime, pose);
 
-  // 6. Far-side articulated limbs & paws
-  drawCatLimbs(ctx, cat, pose, "far");
+  // 6. Far-side articulated limbs & real feline paws
+  drawCatLimbs(ctx, cat.coatStyle, pose, "far");
 
-  // 7. Sculptural body silhouette + clipped coat markings + monochrome cel-shading
+  // 7. Sculptural unified pear-shaped body silhouette + clipped coat markings + monochrome cel-shading
   const baseFill = getCoatBaseColor(cat.coatStyle);
   ctx.fillStyle = baseFill;
   ctx.beginPath();
-  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck);
+  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck, pose);
   ctx.fill();
 
   ctx.save();
@@ -1581,6 +2685,7 @@ export function drawHeroCat(
     pose.bodyCy,
     pose.chonk,
     pose.tuck,
+    pose,
   );
   ctx.clip();
   drawBodyCoatMarkings(ctx, cat.coatStyle, pose.rx, pose.ry, pose.bodyCy, pose.chonk);
@@ -1591,30 +2696,177 @@ export function drawHeroCat(
   ctx.strokeStyle = PALETTE.ink;
   ctx.lineWidth = 2.25;
   ctx.beginPath();
-  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck);
+  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck, pose);
   ctx.stroke();
 
-  // Subtle hand-inked chest fluff tuft
-  drawChestFurTuft(ctx, cat.coatStyle, pose.rx, pose.ry, pose.bodyCy, pose.chonk);
+  // Smooth unified neck/shoulder bridge connecting torso cleanly into head
+  drawNeckShoulderBridge(ctx, cat.coatStyle, pose);
 
-  // 8. Near-side articulated limbs & paws (with toe beans on lifted jump paws!)
-  drawCatLimbs(ctx, cat, pose, "near");
+  // Subtle hand-inked chest fluff tuft
+  drawChestFurTuft(ctx, cat.coatStyle, pose);
+
+  // 8. Near-side articulated limbs & real feline paws
+  drawCatLimbs(ctx, cat.coatStyle, pose, "near");
 
   // 9. Distinct character neck accessory (Mino bell collar / Sora fluttering scarf)
   drawCharacterAccessory(ctx, cat, pose, time);
 
-  // 10. Expressive illustrated head & dynamic emotions
-  drawCatHead(ctx, cat, pose, time);
+  // 10. Expressive illustrated head & dynamic ear sweep-back
+  drawCatHead(ctx, cat.coatStyle, cat.animTime, pose, time);
+
+  // 11. Paw / Claw Swipe curved Bauhaus monochrome slash arcs
+  if (pose.isSwiping) {
+    drawSwipeSlashArcs(ctx, pose);
+  }
 
   ctx.restore(); // end hero-scaled character transform
 
-  // 11. Co-op name badge cleanly above scaled hero cat
+  // 12. World-aligned floating overlays (sleep Zzz, co-op hearts, petted hearts, +1 CAN halo, meow speech tag)
+  drawWorldAlignedMoodOverlays(ctx, cat, dims, pose, facing, time);
+
+  // 13. Co-op name badge cleanly above scaled hero cat
   if (options.showNameTag) {
     const labelY = -dims.height * HERO_SCALE - 18 - pose.gallopHop * HERO_SCALE;
     ctx.fillStyle = PALETTE.ink;
     ctx.font = "700 10px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(cat.name, 0, labelY);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Reusable helper to render neighborhood CatNpc cats with the exact same authentic feline paw,
+ * ear, tapered tail, coat marking, and meow visual language as the hero cats!
+ */
+export function drawAmbientCat(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  coatStyle: CoatStyle,
+  facing: 1 | -1,
+  time: number,
+  meowTimer = 0,
+  resting = false,
+  speechText?: string,
+): void {
+  const safeX = safeNum(x, 0);
+  const safeY = safeNum(y, 0);
+  const safeTime = safeNum(time, 0);
+  const safeMeow = Math.max(0, safeNum(meowTimer, 0));
+  const safeFacing: 1 | -1 = facing === -1 ? -1 : 1;
+
+  const syntheticCat: CatEntity = {
+    id: "p1",
+    name: "",
+    coatStyle,
+    x: safeX,
+    y: safeY,
+    vx: 0,
+    vy: 0,
+    facing: safeFacing,
+    weight: resting ? 42 : 30,
+    grounded: true,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    burnCooldown: 0,
+    burnTimer: 0,
+    slamming: false,
+    squashX: 1,
+    squashY: 1,
+    animTime: safeTime,
+    animState: "idle",
+    lives: 9,
+    maxLives: 9,
+    fatBurnHealProgress: 0,
+    invulnTimer: 0,
+    healFlashTimer: 0,
+    idleTimer: 6,
+    idleBehavior: resting ? "sleep" : "sit",
+    idleBehaviorTimer: safeTime,
+    afkHomeX: safeX,
+    meowTimer: safeMeow,
+    meowText: speechText,
+    swipeTimer: 0,
+    swipeCooldown: 0,
+    swipePower: 1.5,
+    pettedTimer: 0,
+  };
+
+  const dims = getCatDimensions(syntheticCat.weight);
+  const pose = computePoseMetrics(syntheticCat, dims, 0, safeTime, true);
+
+  ctx.save();
+  ctx.translate(safeX, safeY);
+
+  // Soft ground shadow
+  drawGroundShadow(ctx, true, 0, dims, pose.chonk, AMBIENT_SCALE, resting ? 1.12 : 0.96);
+
+  // Character body in local facing coordinates
+  ctx.save();
+  ctx.scale(safeFacing * AMBIENT_SCALE, AMBIENT_SCALE);
+
+  drawCatTail(ctx, coatStyle, 0, 0, safeTime, pose);
+  drawCatLimbs(ctx, coatStyle, pose, "far");
+
+  const baseFill = getCoatBaseColor(coatStyle);
+  ctx.fillStyle = baseFill;
+  ctx.beginPath();
+  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck, pose);
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  traceCatBodyPath(
+    ctx,
+    Math.max(1, pose.rx - 0.8),
+    Math.max(1, pose.ry - 0.8),
+    pose.bodyCy,
+    pose.chonk,
+    pose.tuck,
+    pose,
+  );
+  ctx.clip();
+  drawBodyCoatMarkings(ctx, coatStyle, pose.rx, pose.ry, pose.bodyCy, pose.chonk);
+  drawBodyCelShading(ctx, coatStyle, pose.rx, pose.ry, pose.bodyCy, pose.chonk);
+  ctx.restore();
+
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  traceCatBodyPath(ctx, pose.rx, pose.ry, pose.bodyCy, pose.chonk, pose.tuck, pose);
+  ctx.stroke();
+
+  drawNeckShoulderBridge(ctx, coatStyle, pose);
+  drawChestFurTuft(ctx, coatStyle, pose);
+  drawCatLimbs(ctx, coatStyle, pose, "near");
+  drawCatHead(ctx, coatStyle, safeTime, pose, safeTime);
+
+  ctx.restore();
+
+  // Gentle floating 'z' if deeply resting & not currently meowing
+  const headWorldX = safeFacing * pose.headX * AMBIENT_SCALE;
+  const headWorldY = pose.headY * AMBIENT_SCALE;
+  if (resting && safeMeow <= 0) {
+    const p = fract(safeTime * 0.38);
+    const alpha = Math.sin(p * Math.PI) * 0.72;
+    ctx.font = "700 9.5px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = paletteRgba("graphite", alpha);
+    ctx.fillText("z", headWorldX + safeFacing * (7 + p * 9), headWorldY - 8 - p * 18);
+  }
+
+  // Upright meow speech tag
+  if (safeMeow > 0) {
+    drawMeowSpeechTag(
+      ctx,
+      speechText || "miyav~",
+      headWorldX + safeFacing * 6,
+      -dims.height * AMBIENT_SCALE - 10,
+      safeMeow,
+    );
   }
 
   ctx.restore();
@@ -1665,7 +2917,8 @@ export function drawOffscreenCatIndicators(
 
     ctx.font = "800 11px Inter, system-ui, sans-serif";
     const label = (cat.name || (cat.id === "p1" ? "MINO" : "SORA")).toUpperCase();
-    const measured = typeof ctx.measureText === "function" ? ctx.measureText(label).width : label.length * 7;
+    const measured =
+      typeof ctx.measureText === "function" ? ctx.measureText(label).width : label.length * 7;
     const textW = Number.isFinite(measured) ? measured : label.length * 7;
     const pillW = Math.max(60, textW + 28);
     const pillH = 26;
@@ -1700,7 +2953,7 @@ export function drawOffscreenCatIndicators(
     ctx.lineTo(iconX + 1, -2.6);
     ctx.fill();
 
-    // Tiny character dot inside icon (cream bell glint for Mino, taupe scarf dot for Sora)
+    // Tiny character dot inside icon
     ctx.fillStyle = cat.id === "p1" ? PALETTE.cream : PALETTE.taupe;
     ctx.beginPath();
     ctx.arc(iconX, 1.4, 1.2, 0, Math.PI * 2);

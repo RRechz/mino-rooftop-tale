@@ -637,6 +637,487 @@ export class SoundEngine {
     });
   }
 
+  /**
+   * Expressive formant-filtered feline meow ("mi-yaa-v"):
+   * Sawtooth + warm triangle routed through two resonant bandpass formant filters
+   * sweeping ~750Hz -> 1200Hz -> 600Hz, pitch scaled inversely with cat weight.
+   */
+  public playMeow(weight = 25, variant = 0): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const w = clamp01((Number.isFinite(weight) ? weight : 25) / 100);
+    const v = Math.abs(Math.trunc(Number.isFinite(variant) ? variant : 0)) % 3;
+
+    // Weight-scaled fundamental pitch: light cat = bright higher meow, heavy chonk = deeper cozy meow
+    const basePitch = (560 - w * 245) * (v === 1 ? 1.12 : v === 2 ? 0.94 : 1.0);
+    const dur = (v === 1 ? 0.28 : v === 2 ? 0.44 : 0.36) + w * 0.05;
+    const peakT = now + dur * (v === 1 ? 0.48 : 0.36);
+    const endT = now + dur;
+    const pan = (Math.random() - 0.5) * 0.16;
+
+    // Carrier oscillators: rich harmonic sawtooth + warm triangle body
+    const saw = ctx.createOscillator();
+    const tri = ctx.createOscillator();
+    saw.type = "sawtooth";
+    tri.type = "triangle";
+
+    const fStart = Math.max(120, basePitch * (v === 1 ? 0.86 : 0.92));
+    const fPeak = Math.max(140, basePitch * (v === 1 ? 1.32 : 1.24));
+    const fEnd = Math.max(110, basePitch * (v === 1 ? 1.14 : 0.74));
+
+    saw.frequency.setValueAtTime(fStart, now);
+    saw.frequency.exponentialRampToValueAtTime(fPeak, peakT);
+    saw.frequency.exponentialRampToValueAtTime(fEnd, endT);
+
+    tri.frequency.setValueAtTime(fStart * 0.996, now);
+    tri.frequency.exponentialRampToValueAtTime(fPeak * 1.003, peakT);
+    tri.frequency.exponentialRampToValueAtTime(fEnd * 0.997, endT);
+
+    // Subtle organic vocal vibrato LFO
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vib.type = "sine";
+    vib.frequency.setValueAtTime(6.2 + (1 - w) * 1.6, now);
+    vibGain.gain.setValueAtTime(basePitch * 0.018, now);
+    vib.connect(vibGain);
+    vibGain.connect(saw.frequency);
+    vibGain.connect(tri.frequency);
+
+    const mix = ctx.createGain();
+    const sawGain = ctx.createGain();
+    const triGain = ctx.createGain();
+    sawGain.gain.setValueAtTime(0.62, now);
+    triGain.gain.setValueAtTime(0.48, now);
+    saw.connect(sawGain);
+    tri.connect(triGain);
+    sawGain.connect(mix);
+    triGain.connect(mix);
+
+    // Dual parallel resonant bandpass formant filters: "mi" (750) -> "yaa" (1200) -> "v" (600)
+    const fScale = 1.08 - w * 0.24;
+    const formant1 = ctx.createBiquadFilter();
+    formant1.type = "bandpass";
+    formant1.Q.setValueAtTime(4.2, now);
+    formant1.frequency.setValueAtTime(Math.max(200, 750 * fScale), now);
+    formant1.frequency.exponentialRampToValueAtTime(Math.max(260, 1200 * fScale), peakT);
+    formant1.frequency.exponentialRampToValueAtTime(Math.max(180, 600 * fScale), endT);
+
+    const formant2 = ctx.createBiquadFilter();
+    formant2.type = "bandpass";
+    formant2.Q.setValueAtTime(5.0, now);
+    formant2.frequency.setValueAtTime(Math.max(400, 2150 * fScale), now);
+    formant2.frequency.exponentialRampToValueAtTime(Math.max(360, 1780 * fScale), peakT);
+    formant2.frequency.exponentialRampToValueAtTime(Math.max(300, 1180 * fScale), endT);
+
+    const f1Gain = ctx.createGain();
+    const f2Gain = ctx.createGain();
+    f1Gain.gain.setValueAtTime(0.88, now);
+    f2Gain.gain.setValueAtTime(0.42, now);
+
+    // Soft attack & warm tail envelope
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0008, now);
+    env.gain.linearRampToValueAtTime(0.145, now + 0.038);
+    env.gain.linearRampToValueAtTime(0.115, peakT + 0.04);
+    env.gain.exponentialRampToValueAtTime(0.0008, endT + 0.03);
+
+    mix.connect(formant1);
+    mix.connect(formant2);
+    formant1.connect(f1Gain);
+    formant2.connect(f2Gain);
+    f1Gain.connect(env);
+    f2Gain.connect(env);
+    this.connectToMaster(ctx, env, pan);
+
+    saw.start(now);
+    tri.start(now);
+    vib.start(now);
+    saw.stop(endT + 0.04);
+    tri.stop(endT + 0.04);
+    vib.stop(endT + 0.04);
+  }
+
+  /**
+   * Soft rhythmic low-frequency feline purr hum (~28Hz AM on a warm filtered tone).
+   */
+  public playPurr(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = 0.64;
+
+    const carrier = ctx.createOscillator();
+    const overtone = ctx.createOscillator();
+    carrier.type = "sine";
+    overtone.type = "triangle";
+    carrier.frequency.setValueAtTime(54, now);
+    carrier.frequency.linearRampToValueAtTime(50, now + dur);
+    overtone.frequency.setValueAtTime(108, now);
+    overtone.frequency.linearRampToValueAtTime(100, now + dur);
+
+    const overGain = ctx.createGain();
+    overGain.gain.setValueAtTime(0.32, now);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(240, now);
+    lp.Q.setValueAtTime(1.1, now);
+
+    // ~28Hz amplitude modulation motor for authentic cat purr rumble
+    const amGain = ctx.createGain();
+    amGain.gain.setValueAtTime(0.55, now);
+
+    const lfo = ctx.createOscillator();
+    const lfoDepth = ctx.createGain();
+    lfo.type = "sine";
+    lfo.frequency.setValueAtTime(28, now);
+    lfoDepth.gain.setValueAtTime(0.42, now);
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(amGain.gain);
+
+    // Subtle soft breathing pink-noise texture
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.getPinkNoiseBuffer(ctx);
+    const breathLp = ctx.createBiquadFilter();
+    breathLp.type = "bandpass";
+    breathLp.frequency.setValueAtTime(160, now);
+    breathLp.Q.setValueAtTime(1.4, now);
+    const breathGain = ctx.createGain();
+    breathGain.gain.setValueAtTime(0.025, now);
+    breath.connect(breathLp);
+    breathLp.connect(breathGain);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0008, now);
+    env.gain.linearRampToValueAtTime(0.11, now + 0.14);
+    env.gain.linearRampToValueAtTime(0.085, now + dur * 0.65);
+    env.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    carrier.connect(lp);
+    overtone.connect(overGain);
+    overGain.connect(lp);
+    lp.connect(amGain);
+    breathGain.connect(amGain);
+    amGain.connect(env);
+    this.connectToMaster(ctx, env);
+
+    carrier.start(now);
+    overtone.start(now);
+    lfo.start(now);
+    breath.start(now, Math.random() * 1.2);
+
+    const stopAt = now + dur + 0.03;
+    carrier.stop(stopAt);
+    overtone.stop(stopAt);
+    lfo.stop(stopAt);
+    breath.stop(stopAt);
+  }
+
+  /**
+   * Crisp paw whoosh + claw snap scaled by breed swipe power:
+   * - Tabby/Tekir (power >= 2.5): deeper sharper slash punch + crisp claw snap
+   * - Van (power <= 1.1): light delicate aristocratic swish
+   */
+  public playSwipe(power = 1.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const safePower = Math.max(0.8, Math.min(3.5, Number.isFinite(power) ? power : 1.5));
+    const p = clamp01((safePower - 1.0) / 2.0);
+    const isStrong = safePower >= 2.5;
+    const isDelicate = safePower <= 1.1;
+
+    // 1. Airy paw whoosh noise sweep
+    const whoosh = ctx.createBufferSource();
+    whoosh.buffer = this.getWhiteNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(isDelicate ? 2450 : 2100 - p * 450, now);
+    bp.frequency.exponentialRampToValueAtTime(isDelicate ? 820 : 520 - p * 160, now + 0.11 + p * 0.05);
+    bp.Q.setValueAtTime(isDelicate ? 2.1 : 1.25, now);
+
+    const wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.001, now);
+    wGain.gain.linearRampToValueAtTime(isDelicate ? 0.048 : 0.085 + p * 0.075, now + 0.012);
+    wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12 + p * 0.05);
+
+    whoosh.connect(bp);
+    bp.connect(wGain);
+    this.connectToMaster(ctx, wGain, (Math.random() - 0.5) * 0.16);
+    whoosh.start(now, Math.random() * 0.5);
+    whoosh.stop(now + 0.19);
+
+    // 2. Crisp claw snap / soft paw pat transient
+    const snap = ctx.createOscillator();
+    const snapGain = ctx.createGain();
+    if (isDelicate) {
+      // Soft dainty pat pop
+      snap.type = "sine";
+      snap.frequency.setValueAtTime(420, now + 0.01);
+      snap.frequency.exponentialRampToValueAtTime(240, now + 0.065);
+      snapGain.gain.setValueAtTime(0.001, now + 0.01);
+      snapGain.gain.linearRampToValueAtTime(0.036, now + 0.018);
+      snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      snap.connect(snapGain);
+      this.connectToMaster(ctx, snapGain);
+      snap.start(now + 0.01);
+      snap.stop(now + 0.08);
+    } else {
+      // Sharp claw slash punch (extra strong for Tabby/Tekir!)
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(isStrong ? 2200 : 1400, now);
+      lp.frequency.exponentialRampToValueAtTime(320, now + 0.11);
+
+      snap.type = isStrong ? "sawtooth" : "triangle";
+      snap.frequency.setValueAtTime(isStrong ? 440 : 340, now);
+      snap.frequency.exponentialRampToValueAtTime(isStrong ? 88 : 120, now + 0.1);
+      snapGain.gain.setValueAtTime(0.001, now);
+      snapGain.gain.linearRampToValueAtTime(isStrong ? 0.15 : 0.085, now + 0.008);
+      snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+
+      snap.connect(lp);
+      lp.connect(snapGain);
+      this.connectToMaster(ctx, snapGain);
+      snap.start(now);
+      snap.stop(now + 0.13);
+
+      // Extra crisp high claw-glint transient for powerhouse Tabby
+      if (isStrong) {
+        const glint = ctx.createBufferSource();
+        glint.buffer = this.getWhiteNoiseBuffer(ctx);
+        const glintBp = ctx.createBiquadFilter();
+        glintBp.type = "bandpass";
+        glintBp.frequency.setValueAtTime(3200, now + 0.012);
+        glintBp.Q.setValueAtTime(3.2, now + 0.012);
+        const glintGain = ctx.createGain();
+        glintGain.gain.setValueAtTime(0.001, now + 0.012);
+        glintGain.gain.linearRampToValueAtTime(0.075, now + 0.018);
+        glintGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+        glint.connect(glintBp);
+        glintBp.connect(glintGain);
+        this.connectToMaster(ctx, glintGain);
+        glint.start(now + 0.012, Math.random() * 0.4);
+        glint.stop(now + 0.07);
+      }
+    }
+  }
+
+  /**
+   * Punchy double-transient canine bark ("HAV!") using pitch-dropped triangle + bandpass noise burst.
+   */
+  public playDogBark(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Two crisp tightly spaced bark bursts ("HAV-hav!")
+    const bursts: readonly [number, number, number, number][] = [
+      [0, 1.0, 0.135, 0.17],
+      [0.125, 1.08, 0.11, 0.115],
+    ];
+
+    for (const [offset, pitchMult, dur, vol] of bursts) {
+      const t = now + offset;
+      const tri = ctx.createOscillator();
+      const saw = ctx.createOscillator();
+      tri.type = "triangle";
+      saw.type = "sawtooth";
+
+      tri.frequency.setValueAtTime(240 * pitchMult, t);
+      tri.frequency.exponentialRampToValueAtTime(315 * pitchMult, t + 0.022);
+      tri.frequency.exponentialRampToValueAtTime(112 * pitchMult, t + dur);
+
+      saw.frequency.setValueAtTime(195 * pitchMult, t);
+      saw.frequency.exponentialRampToValueAtTime(98 * pitchMult, t + dur);
+
+      const vocalBp = ctx.createBiquadFilter();
+      vocalBp.type = "bandpass";
+      vocalBp.frequency.setValueAtTime(760 * pitchMult, t);
+      vocalBp.frequency.exponentialRampToValueAtTime(420 * pitchMult, t + dur);
+      vocalBp.Q.setValueAtTime(1.8, t);
+
+      const sawMix = ctx.createGain();
+      sawMix.gain.setValueAtTime(0.4, t);
+
+      const vGain = ctx.createGain();
+      vGain.gain.setValueAtTime(0.001, t);
+      vGain.gain.linearRampToValueAtTime(vol, t + 0.01);
+      vGain.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.015);
+
+      tri.connect(vocalBp);
+      saw.connect(sawMix);
+      sawMix.connect(vocalBp);
+      vocalBp.connect(vGain);
+      this.connectToMaster(ctx, vGain, (Math.random() - 0.5) * 0.2);
+
+      tri.start(t);
+      saw.start(t);
+      tri.stop(t + dur + 0.025);
+      saw.stop(t + dur + 0.025);
+
+      // Canine throat rasp bandpass noise burst
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getWhiteNoiseBuffer(ctx);
+      const nBp = ctx.createBiquadFilter();
+      nBp.type = "bandpass";
+      nBp.frequency.setValueAtTime(1050 * pitchMult, t);
+      nBp.frequency.exponentialRampToValueAtTime(460, t + dur * 0.8);
+      nBp.Q.setValueAtTime(1.7, t);
+
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.001, t);
+      nGain.gain.linearRampToValueAtTime(vol * 0.55, t + 0.008);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.85);
+
+      noise.connect(nBp);
+      nBp.connect(nGain);
+      this.connectToMaster(ctx, nGain);
+      noise.start(t, Math.random() * 0.4);
+      noise.stop(t + dur);
+    }
+  }
+
+  /**
+   * Short descending cat yelp + impact thump when losing a life.
+   */
+  public playHurt(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1. Expressive descending feline yelp
+    const osc = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(760, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.19);
+
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1350, now);
+    bp.frequency.exponentialRampToValueAtTime(520, now + 0.19);
+    bp.Q.setValueAtTime(2.8, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.145, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+
+    osc.connect(bp);
+    bp.connect(gain);
+    this.connectToMaster(ctx, gain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+
+    // 2. Brief low impact thump
+    const thump = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thump.type = "sine";
+    thump.frequency.setValueAtTime(150, now);
+    thump.frequency.exponentialRampToValueAtTime(52, now + 0.12);
+    tGain.gain.setValueAtTime(0.001, now);
+    tGain.gain.linearRampToValueAtTime(0.14, now + 0.008);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+    thump.connect(tGain);
+    this.connectToMaster(ctx, tGain);
+    thump.start(now);
+    thump.stop(now + 0.15);
+  }
+
+  /**
+   * Warm gentle ascending chime when shedding plump weight restores +1 life.
+   */
+  public playHealLife(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const notes: readonly [number, number][] = [
+      [523.25, -0.18], // C5
+      [659.25, 0.16],  // E5
+      [783.99, -0.12], // G5
+      [1046.5, 0.14],  // C6
+    ];
+
+    notes.forEach(([freq, pan], i) => {
+      const t = now + i * 0.068;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(2800, t);
+      lp.frequency.exponentialRampToValueAtTime(1050, t + 0.46);
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.095, t + 0.016);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+
+      const shimmer = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      shimmer.type = "triangle";
+      shimmer.frequency.setValueAtTime(freq * 2, t);
+      sGain.gain.setValueAtTime(0.001, t);
+      sGain.gain.linearRampToValueAtTime(0.02, t + 0.018);
+      sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+
+      osc.connect(g);
+      shimmer.connect(sGain);
+      g.connect(lp);
+      sGain.connect(lp);
+      this.connectToMaster(ctx, lp, pan);
+
+      osc.start(t);
+      osc.stop(t + 0.5);
+      shimmer.start(t);
+      shimmer.stop(t + 0.3);
+    });
+  }
+
+  /**
+   * Soft cozy warm harmonic chord when comforting a sad human.
+   */
+  public playComfort(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Warm Fmaj9 lullaby chord strummed gently
+    const voicing: readonly [number, number][] = [
+      [349.23, -0.22], // F4
+      [440.0, 0.18],   // A4
+      [523.25, -0.14], // C5
+      [659.25, 0.16],  // E5
+      [783.99, 0.0],   // G5
+    ];
+
+    voicing.forEach(([freq, pan], i) => {
+      const t = now + i * 0.042;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(1950, t);
+      lp.frequency.exponentialRampToValueAtTime(760, t + 0.7);
+
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i % 2 === 0 ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(0.062, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.72);
+
+      osc.connect(g);
+      g.connect(lp);
+      this.connectToMaster(ctx, lp, pan);
+
+      osc.start(t);
+      osc.stop(t + 0.75);
+    });
+  }
+
   private startAmbientRig(): void {
     if (this.ambientRig) return;
     const ctx = this.ensureContext();
