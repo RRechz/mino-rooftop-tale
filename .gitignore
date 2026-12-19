@@ -5,4 +5,7 @@ dist/
 .DS_Store
 Thumbs.db
 android/app/build/
+android/build/
+android/.gradle/
+src-tauri/target/
 windows/src-tauri/target/
